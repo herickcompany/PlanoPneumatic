@@ -52,11 +52,9 @@ const EXCHANGE_REASONS = Object.freeze(["Defeito de fabricação", "Erro de pedi
 const ITEM_CONDITIONS = Object.freeze(["Perfeito estado", "Dano leve", "Dano moderado", "Dano grave"]);
 const RISK_LEVELS = Object.freeze(["Normal", "Atenção", "Alto"]);
 
-const CHECKLIST_TEMPLATES = Object.freeze({
-	"Pedido de venda": ["Validar dados comerciais", "Confirmar disponibilidade do produto", "Encaminhar para faturamento"],
-	"Base de troca": ["Conferir documento de origem", "Avaliar condicao do produto", "Registrar aprovacao da troca"],
-	Garantia: ["Conferir documento de compra", "Registrar analise tecnica", "Definir parecer da garantia"]
-});
+// Checklist de um item so, igual para todos os tipos: fica marcado sozinho quando o processo tem
+// ao menos 1 anexo (PDF, foto, laudo ou comprovante) e trava a conclusao enquanto nao tiver.
+const DOCUMENT_CHECK_LABEL = "Anexar documento (PDF, foto ou laudo)";
 
 module.exports = {
 	CASE_TYPES,
@@ -76,5 +74,5 @@ module.exports = {
 	EXCHANGE_REASONS,
 	ITEM_CONDITIONS,
 	RISK_LEVELS,
-	CHECKLIST_TEMPLATES
+	DOCUMENT_CHECK_LABEL
 };

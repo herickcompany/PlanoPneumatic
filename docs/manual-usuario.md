@@ -19,8 +19,8 @@ Acesse com seu e-mail e senha. O menu lateral mostra só o que seu perfil pode u
 Mostra status, prazo (SLA), responsável, etapas, checklist, anexos, linha do tempo e comentários.
 - **Botões de status:** só aparecem as transições válidas para o tipo e para o seu perfil. "O que falta para avançar" lista o que bloqueia o próximo passo.
 - **Motivo obrigatório:** ao cancelar ou marcar como improcedente. Reabrir um processo encerrado/cancelado exige justificativa (gerente ou administrador).
-- **Concluir/encerrar:** exige checklist completo e ao menos um documento anexado (configurável).
-- **Garantia:** o laudo técnico é **opcional** para marcar como procedente ou improcedente; ao marcar como **Procedente** escolhe-se o destino (reposição, devolução, troca ou arquivo). Na garantia e na troca, "Aprovado" aparece como **Procedente**.
+- **Concluir/encerrar:** exige **1 anexo** de qualquer tipo (PDF, foto, laudo ou comprovante). O checklist tem um item só, "Anexar documento", que marca sozinho quando o arquivo é anexado.
+- **Garantia:** o laudo técnico é **opcional** para marcar como procedente ou improcedente; o campo de destino saiu: ao marcar como **Procedente**, o que será feito vai na observação. Garantia e troca vão de **Procedente** direto para **Concluído** (sem a etapa "Processando"). Na garantia e na troca, "Aprovado" aparece como **Procedente**.
 - **Anexos:** JPG, PNG, WEBP ou PDF até 10 MB, escolhendo o tipo (foto, laudo, comprovante, documento). Laudos só são lidos por quem pode vê-los.
 - **Desfazer:** após uma mudança simples de status aparece "Desfazer" por alguns segundos.
 

@@ -42,7 +42,11 @@ test("each case type persists its specific fields (F1)", async () => {
 	assert.equal(garantiaDetail.receivedAt, "2026-05-02");
 	assert.equal(garantiaDetail.riskLevel, "Alto");
 	assert.equal(garantiaDetail.serialNumber, "SN-1");
-	assert.equal(garantiaDetail.checklist.length, 3);
+	assert.deepEqual(
+		garantiaDetail.checklist.map((entry) => [entry.label, entry.completed]),
+		[["Anexar documento (PDF, foto ou laudo)", false]],
+		"checklist de um item, marcado pelos anexos"
+	);
 	assert.ok(garantiaDetail.dueAt);
 });
 
@@ -119,7 +123,7 @@ test("transition rules: invalid jumps, roles, reasons (F2)", async () => {
 	assert.equal(reopened.reopenCount, 1);
 });
 
-test("cannot close with pending checklist or without documents; allowedTransitions reflects the role", async () => {
+test("closing needs one attachment of any kind (the one-item checklist); allowedTransitions reflects the role", async () => {
 	const operator = await h.createUser("operator");
 	const manager = await h.createUser("manager");
 	const caseNumber = await h.createCase(operator.token, "Pedido de venda");
@@ -127,14 +131,8 @@ test("cannot close with pending checklist or without documents; allowedTransitio
 	await status({ status: "Em analise" });
 	await status({ status: "Aprovado" });
 	await status({ status: "Em faturamento" });
-	const blockedChecklist = await status({ status: "Concluido" });
-	assert.equal(blockedChecklist.status, 422);
-	assert.equal(blockedChecklist.body.code, "CHECKLIST_PENDING");
-
-	const detail = (await h.api("GET", `/api/cases/${caseNumber}`, { token: manager.token })).body.case;
-	for (const item of detail.checklist)
-		await h.api("PATCH", `/api/cases/${caseNumber}/checklist/${item.id}`, { token: operator.token, body: { completed: true } });
 	const blockedDocument = await status({ status: "Concluido" });
+	assert.equal(blockedDocument.status, 422);
 	assert.equal(blockedDocument.body.code, "DOCUMENT_REQUIRED");
 
 	const upload = await h.api("POST", `/api/cases/${caseNumber}/attachments/upload?kind=comprovante`, {
@@ -143,6 +141,8 @@ test("cannot close with pending checklist or without documents; allowedTransitio
 		headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent("comprovante.png") }
 	});
 	assert.equal(upload.status, 201);
+	const checked = (await h.api("GET", `/api/cases/${caseNumber}`, { token: manager.token })).body.case;
+	assert.equal(checked.checklist[0].completed, true, "o anexo marca o item do checklist");
 	assert.equal((await status({ status: "Concluido" })).status, 200);
 
 	const operatorView = (await h.api("GET", `/api/cases/${caseNumber}`, { token: operator.token })).body.case;
@@ -151,14 +151,11 @@ test("cannot close with pending checklist or without documents; allowedTransitio
 	assert.deepEqual(managerView.allowedTransitions, ["Encerrado"]);
 });
 
-test("warranty decision does not require a technical report and stores decision and destination (F5)", async () => {
+test("warranty: procedente without technical report or destination, then straight to Concluido (F5)", async () => {
 	const operator = await h.createUser("operator");
 	const technician = await h.createUser("technician");
 	const caseNumber = await h.createCase(operator.token, "Garantia");
 	await h.api("PATCH", `/api/cases/${caseNumber}/status`, { token: operator.token, body: { status: "Em analise" } });
-	// Sem laudo: a decisao nao e bloqueada pelo laudo, so pelo destino.
-	const early = await h.api("PATCH", `/api/cases/${caseNumber}/status`, { token: technician.token, body: { status: "Aprovado" } });
-	assert.equal(early.body.code, "DESTINATION_REQUIRED");
 
 	assert.equal(
 		(await h.api("PATCH", `/api/cases/${caseNumber}`, { token: operator.token, body: { technicalReport: "x" } })).status,
@@ -170,18 +167,16 @@ test("warranty decision does not require a technical report and stores decision 
 		body: { technicalReport: "Vedacao rompida por defeito de fabricacao.", technicalOwnerId: technician.id }
 	});
 	assert.equal(report.status, 200);
-	assert.equal(
-		(await h.api("PATCH", `/api/cases/${caseNumber}/status`, { token: technician.token, body: { status: "Aprovado" } })).body.code,
-		"DESTINATION_REQUIRED"
-	);
-	assert.equal(
-		(await h.api("PATCH", `/api/cases/${caseNumber}/status`, { token: technician.token, body: { status: "Aprovado", destination: "reposicao" } })).status,
-		200
-	);
+	const decided = await h.api("PATCH", `/api/cases/${caseNumber}/status`, {
+		token: technician.token,
+		body: { status: "Aprovado", reason: "Trocar a peca na proxima entrega" }
+	});
+	assert.equal(decided.status, 200, "destino nao e mais obrigatorio");
 	const detail = (await h.api("GET", `/api/cases/${caseNumber}`, { token: technician.token })).body.case;
 	assert.equal(detail.warrantyDecision, "procedente");
-	assert.equal(detail.warrantyDestination, "reposicao");
+	assert.equal(detail.statusReason, "Trocar a peca na proxima entrega");
 	assert.equal(detail.technicalOwnerId, technician.id);
+	assert.deepEqual(detail.allowedTransitions, ["Concluido", "Cancelado"], "sem a etapa Processando");
 });
 
 test("editing records before/after and respects field-level permissions", async () => {

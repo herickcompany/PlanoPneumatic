@@ -1,5 +1,5 @@
 const { database, withTransaction } = require("../db");
-const { CASE_PREFIX, CHECKLIST_TEMPLATES, FINISHED_STATUSES, PAUSING_STATUS, statusLabel, roles } = require("../domain/constants");
+const { CASE_PREFIX, DOCUMENT_CHECK_LABEL, FINISHED_STATUSES, PAUSING_STATUS, statusLabel, roles } = require("../domain/constants");
 const { can, capabilities } = require("../domain/permissions");
 const { allowedTransitions, validateTransition, FINAL_STATUSES, REOPEN_TARGET } = require("../domain/workflow");
 const { AppError, badRequest, conflict, forbidden, notFound } = require("../middleware/errors");
@@ -258,8 +258,6 @@ async function createCase(user, data) {
 			await insertItems(db, inserted.id, items);
 			if (items.some((entry) => entry.carcass)) await carcass.syncCaseEntries(db, inserted, items, user);
 			await addEvent(db, inserted.id, "ABERTURA", "Caso criado na triagem", user);
-			for (const label of CHECKLIST_TEMPLATES[data.type])
-				await db.query("INSERT INTO case_checklist_items (case_id, label) VALUES ($1, $2)", [inserted.id, label]);
 			return inserted;
 		});
 		dispatchWebhook("case.created", { id: created.case_number, type: created.type, client: created.client });
@@ -315,7 +313,7 @@ async function validateAgainstOmie(created, user, data) {
 
 async function getCaseDetail(user, caseNumber) {
 	const item = await findCase(caseNumber, user);
-	const [events, items, checklist, attachments] = await Promise.all([
+	const [events, items, attachments, requireDocuments] = await Promise.all([
 		database.query(
 			'SELECT e.id, e.event_type AS type, e.description, e.responsible, e.created_at AS "createdAt", e.details, u.name AS "actorName" FROM case_events e LEFT JOIN users u ON u.id = e.actor_id WHERE e.case_id = $1 ORDER BY e.created_at DESC, e.id DESC',
 			[item.id]
@@ -324,11 +322,11 @@ async function getCaseDetail(user, caseNumber) {
 			'SELECT id, product_code AS "productCode", description, quantity, unit_price AS "unitPrice", serial_number AS "serialNumber", lot_number AS "lotNumber", notes, carcass FROM case_items WHERE case_id = $1 ORDER BY id',
 			[item.id]
 		),
-		database.query('SELECT id, label, completed, completed_at AS "completedAt" FROM case_checklist_items WHERE case_id = $1 ORDER BY id', [item.id]),
 		database.query(
 			'SELECT a.id, a.file_name AS "fileName", a.file_url AS "fileUrl", a.mime_type AS "mimeType", a.size_bytes AS "sizeBytes", a.kind, a.stage, a.created_at AS "createdAt", (a.content IS NOT NULL) AS "hasFile", u.name AS "uploadedBy" FROM case_attachments a LEFT JOIN users u ON u.id = a.uploaded_by WHERE a.case_id = $1 AND a.removed_at IS NULL ORDER BY a.created_at DESC',
 			[item.id]
-		)
+		),
+		settings.get("require_documents", true)
 	]);
 	const detail = formatCaseDetail(item);
 	const { rows: owners } = await database.query("SELECT id, name FROM users WHERE id = ANY($1::int[])", [
@@ -345,7 +343,8 @@ async function getCaseDetail(user, caseNumber) {
 		totalValue: itemRows.length
 			? itemRows.reduce((sum, row) => sum + row.quantity * (Number(row.unitPrice) || 0), 0)
 			: (Number(item.unit_price) || 0) * (item.quantity || 0),
-		checklist: checklist.rows,
+		// Item unico, calculado pelos anexos (nao e marcado a mao).
+		checklist: requireDocuments ? [{ id: "documento", label: DOCUMENT_CHECK_LABEL, completed: attachments.rows.length > 0, auto: true }] : [],
 		attachments: attachments.rows,
 		allowedTransitions: item.archived_at ? [] : allowedTransitions(user, item),
 		permissions: {
@@ -493,12 +492,11 @@ async function changeStatus(user, caseNumber, { status, reason, destination }) {
 		const current = await findCase(caseNumber, user, { db, lock: true, includeArchived: false });
 		if (current.status === status) throw badRequest("O processo ja possui este status.", "SAME_STATUS");
 		// Uma transacao usa um unico client: as consultas rodam em sequencia.
-		const { rows: checklist } = await db.query("SELECT completed FROM case_checklist_items WHERE case_id = $1", [current.id]);
 		const { rows: attachmentRows } = await db.query("SELECT COUNT(*)::int AS count FROM case_attachments WHERE case_id = $1 AND removed_at IS NULL", [
 			current.id
 		]);
 		const requireDocuments = await settings.get("require_documents", true, db);
-		const problem = validateTransition(user, current, status, { checklist, attachmentCount: attachmentRows[0].count, requireDocuments, reason, destination });
+		const problem = validateTransition(user, current, status, { attachmentCount: attachmentRows[0].count, requireDocuments, reason, destination });
 		if (problem) throw new AppError(problem.code === "FORBIDDEN" ? 403 : 422, problem.message, problem.code);
 
 		const isReopen = FINAL_STATUSES.includes(current.status) && status === REOPEN_TARGET;

@@ -1233,3 +1233,19 @@ tr.sla-warning td:first-child {
 	max-width: 420px;
 	overflow-wrap: anywhere;
 }
+
+/* Checklist de um item, marcado pelos anexos. */
+.checklist-auto {
+	align-items: baseline;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 8px;
+	margin: 4px 0;
+}
+.checklist-auto small {
+	flex-basis: 100%;
+	padding-left: 22px;
+}
+.checklist-auto.done span {
+	color: var(--success, #1b7a3d);
+}

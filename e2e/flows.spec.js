@@ -56,26 +56,20 @@ test("triagem a encerramento sem passos manuais no banco (garantia)", async ({ p
 	await page.getByRole("button", { name: "Salvar laudo" }).click();
 	await expect(page.getByText("Laudo salvo.")).toBeVisible();
 
+	// Procedente sem destino (so observacao) e direto para Concluido, sem a etapa Processando.
 	await page.getByRole("button", { name: "Procedente", exact: true }).click();
 	await page
 		.getByRole("dialog")
-		.getByLabel(/Destino da garantia/)
-		.selectOption("reposicao");
+		.getByLabel(/Observação/)
+		.fill("Repor a peça na próxima entrega.");
 	await confirmDialog(page);
 	await expect(page.locator(".case-badges")).toContainText("Procedente");
+	await expect(page.getByRole("button", { name: "Processando", exact: true })).toHaveCount(0);
 
-	await page.getByRole("button", { name: "Processando", exact: true }).click();
-	await confirmDialog(page);
-	await expect(page.locator(".case-badges")).toContainText("Processando");
-
-	// Concluir exige checklist completo e documento anexado.
+	// Concluir exige 1 anexo (o checklist de um item marca sozinho).
 	await page.getByRole("button", { name: "Concluído", exact: true }).click();
 	await confirmDialog(page);
-	await expect(page.getByText(/Conclua o checklist/)).toBeVisible();
-	for (const box of await page.locator("[data-checklist]").all()) await box.check();
-	await page.getByRole("button", { name: "Concluído", exact: true }).click();
-	await confirmDialog(page);
-	await expect(page.getByText(/Anexe ao menos um documento/)).toBeVisible();
+	await expect(page.getByText(/Anexe um documento/)).toBeVisible();
 
 	await page.locator("#attachment-kind").selectOption("comprovante");
 	await page.locator("#attachment-file").setInputFiles({ name: "comprovante.png", mimeType: "image/png", buffer: PNG });

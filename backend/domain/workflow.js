@@ -14,17 +14,19 @@ const transitions = Object.freeze({
 		Aprovado: ["Em faturamento", "Em analise", "Cancelado"],
 		"Em faturamento": ["Concluido"]
 	},
+	// Garantia e troca: de Procedente (codigo "Aprovado") vai direto para Concluido.
+	// "Processando" fica so para os processos que ja estavam nessa etapa poderem terminar.
 	"Base de troca": {
 		...common,
 		"Em analise": ["Aguardando documento", "Aprovado", "Improcedente", "Cancelado"],
-		Aprovado: ["Processando", "Cancelado"],
+		Aprovado: ["Concluido", "Cancelado"],
 		Improcedente: ["Encerrado"],
 		Processando: ["Concluido", "Cancelado"]
 	},
 	Garantia: {
 		...common,
 		"Em analise": ["Aguardando documento", "Aprovado", "Improcedente", "Cancelado"],
-		Aprovado: ["Processando", "Cancelado"],
+		Aprovado: ["Concluido", "Cancelado"],
 		Improcedente: ["Encerrado"],
 		Processando: ["Concluido", "Cancelado"]
 	}
@@ -53,7 +55,7 @@ function allowedTransitions(user, item) {
 
 /**
  * Valida a regra de negocio da transicao. Retorna uma lista de mensagens (vazia quando permitida).
- * `context` traz: checklist (itens), attachmentCount, requireDocuments, reason, decision, destination.
+ * `context` traz: attachmentCount, requireDocuments, reason, destination.
  */
 function validateTransition(user, item, target, context) {
 	const isReopen = FINAL_STATUSES.includes(item.status) && target === REOPEN_TARGET;
@@ -71,19 +73,13 @@ function validateTransition(user, item, target, context) {
 	if (REASON_REQUIRED.includes(target) && !String(context.reason || "").trim()) {
 		return { code: "REASON_REQUIRED", message: `Informe o motivo para marcar como ${target}.` };
 	}
-	// Garantia: o laudo tecnico e opcional para decidir (procedente ou improcedente); o destino continua obrigatorio.
-	if (item.type === "Garantia" && target === "Aprovado" && !context.destination && !item.warranty_destination) {
-		return { code: "DESTINATION_REQUIRED", message: "Informe o destino da garantia (reposição, devolução, troca ou arquivo)." };
-	}
+	// Garantia: laudo e destino sao opcionais para decidir (procedente ou improcedente); detalhes vao na observacao.
 	if (item.type === "Base de troca" && target === "Aprovado" && (!item.exchange_reason || !item.item_condition)) {
 		return { code: "FIELDS_REQUIRED", message: "Informe o motivo da troca e a condição do item antes de aprovar." };
 	}
-	if (CLOSING_STATUSES.includes(target)) {
-		const pending = context.checklist.filter((entry) => !entry.completed);
-		if (pending.length && item.status !== "Improcedente")
-			return { code: "CHECKLIST_PENDING", message: `Conclua o checklist antes de encerrar (${pending.length} item(ns) pendente(s)).` };
-		if (context.requireDocuments && context.attachmentCount < 1 && item.status !== "Improcedente")
-			return { code: "DOCUMENT_REQUIRED", message: "Anexe ao menos um documento antes de concluir ou encerrar o processo." };
+	// Para concluir/encerrar basta 1 anexo de qualquer tipo (PDF, foto, laudo ou comprovante).
+	if (CLOSING_STATUSES.includes(target) && context.requireDocuments && context.attachmentCount < 1 && item.status !== "Improcedente") {
+		return { code: "DOCUMENT_REQUIRED", message: "Anexe um documento (PDF, foto ou laudo) antes de concluir ou encerrar o processo." };
 	}
 	return null;
 }
