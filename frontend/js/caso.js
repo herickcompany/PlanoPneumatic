@@ -64,8 +64,8 @@ document.head.appendChild(sharedShellScript);
 			: [{ productCode: data.productCode, description: data.product, quantity: data.quantity, unitPrice: data.unitPrice, notes: "", carcass: false }];
 	const MAIN_PATH = {
 		"Pedido de venda": ["Criado", "Em analise", "Aprovado", "Em faturamento", "Concluido", "Encerrado"],
-		"Base de troca": ["Criado", "Em analise", "Aprovado", "Processando", "Concluido", "Encerrado"],
-		Garantia: ["Criado", "Em analise", "Aprovado", "Processando", "Concluido", "Encerrado"]
+		"Base de troca": ["Criado", "Em analise", "Aprovado", "Concluido", "Encerrado"],
+		Garantia: ["Criado", "Em analise", "Aprovado", "Concluido", "Encerrado"]
 	};
 	const EVENT_LABELS = {
 		ABERTURA: "Abertura",
@@ -126,7 +126,6 @@ document.head.appendChild(sharedShellScript);
 	function missingForNext() {
 		// Resume o que falta para avancar ao proximo passo do fluxo (fluxo guiado).
 		const hints = [];
-		const pending = data.checklist.filter((entry) => !entry.completed).length;
 		const path = MAIN_PATH[data.type];
 		const index = path.indexOf(data.status);
 		const next = index >= 0 ? path[index + 1] : null;
@@ -137,8 +136,7 @@ document.head.appendChild(sharedShellScript);
 			if (!data.itemCondition) hints.push("Avaliar a condição do item.");
 		}
 		if (["Concluido", "Encerrado"].includes(next) || data.status === "Em faturamento" || data.status === "Processando") {
-			if (pending) hints.push(`Concluir o checklist (${pending} pendente${pending > 1 ? "s" : ""}).`);
-			if (settings.require_documents && !data.attachments.length) hints.push("Anexar ao menos um documento.");
+			if (settings.require_documents && !data.attachments.length) hints.push("Anexar um documento (PDF, foto ou laudo).");
 		}
 		return hints;
 	}
@@ -198,7 +196,7 @@ document.head.appendChild(sharedShellScript);
 				: "";
 		const reportPanel =
 			data.type === "Garantia"
-				? `<article class="panel"><div class="panel-heading"><div><p class="eyebrow">Análise técnica</p><h2>Laudo e decisão</h2></div>${data.warrantyDecision ? `<span class="table-status ${data.warrantyDecision === "procedente" ? "green" : "red"}">${data.warrantyDecision === "procedente" ? "Procedente" : "Improcedente"}</span>` : '<span class="table-status orange">Sem decisão</span>'}</div><div class="kv-grid"><div><small>Responsável técnico</small><strong>${esc(data.technicalOwnerName || "—")}</strong></div><div><small>Destino</small><strong>${esc(meta.warrantyDestinations[data.warrantyDestination] || "—")}</strong></div><div><small>Decidido por</small><strong>${esc(data.decidedByName || "—")}</strong></div></div>${permissions.technical && permissions.edit ? `<form id="report-form" class="form"><label>Laudo técnico<textarea name="technicalReport" rows="5" maxlength="8000" placeholder="Descreva a análise, a causa do defeito e a conclusão">${esc(data.technicalReport)}</textarea></label><div class="form-actions"><button class="button button-secondary compact-button" type="button" id="take-ownership">Assumir como responsável técnico</button><button class="button button-primary compact-button" type="submit">Salvar laudo</button></div></form>` : `<p class="pre-wrap">${esc(data.technicalReport || "Nenhum laudo registrado.")}</p>`}</article>`
+				? `<article class="panel"><div class="panel-heading"><div><p class="eyebrow">Análise técnica</p><h2>Laudo e decisão</h2></div>${data.warrantyDecision ? `<span class="table-status ${data.warrantyDecision === "procedente" ? "green" : "red"}">${data.warrantyDecision === "procedente" ? "Procedente" : "Improcedente"}</span>` : '<span class="table-status orange">Sem decisão</span>'}</div><div class="kv-grid"><div><small>Responsável técnico</small><strong>${esc(data.technicalOwnerName || "—")}</strong></div>${data.warrantyDestination ? `<div><small>Destino</small><strong>${esc(meta.warrantyDestinations[data.warrantyDestination] || "—")}</strong></div>` : ""}<div><small>Decidido por</small><strong>${esc(data.decidedByName || "—")}</strong></div></div>${permissions.technical && permissions.edit ? `<form id="report-form" class="form"><label>Laudo técnico<textarea name="technicalReport" rows="5" maxlength="8000" placeholder="Descreva a análise, a causa do defeito e a conclusão">${esc(data.technicalReport)}</textarea></label><div class="form-actions"><button class="button button-secondary compact-button" type="button" id="take-ownership">Assumir como responsável técnico</button><button class="button button-primary compact-button" type="submit">Salvar laudo</button></div></form>` : `<p class="pre-wrap">${esc(data.technicalReport || "Nenhum laudo registrado.")}</p>`}</article>`
 				: "";
 		const logisticsPanel =
 			data.type === "Base de troca"
@@ -250,7 +248,7 @@ document.head.appendChild(sharedShellScript);
 				</section>
 				<section>
 					<article class="panel"><div class="panel-heading"><div><p class="eyebrow">Responsabilidade</p><h2>Atribuição e prazo</h2></div></div><div class="side-meta">${assigneePanel}<div><small>Prazo</small><strong>${data.dueAt ? esc(PP.formatDateTime(data.dueAt)) : "—"}</strong> ${PP.slaBadge(data)}</div></div></article>
-					<article class="panel"><div class="panel-heading"><div><p class="eyebrow">Etapas</p><h2>Checklist</h2></div><span class="process-status">${data.checklist.filter((entry) => entry.completed).length}/${data.checklist.length}</span></div><div class="progress" role="progressbar" aria-label="Progresso do checklist" aria-valuemin="0" aria-valuemax="${data.checklist.length}" aria-valuenow="${data.checklist.filter((entry) => entry.completed).length}"><span data-w="${data.checklist.length ? Math.round((data.checklist.filter((entry) => entry.completed).length / data.checklist.length) * 100) : 0}"></span></div><div class="checklist">${data.checklist.map((entry) => `<label><input type="checkbox" data-checklist="${esc(entry.id)}" ${entry.completed ? "checked" : ""} ${permissions.edit ? "" : "disabled"} /> ${esc(entry.label)}</label>`).join("") || '<p class="muted">Sem checklist.</p>'}</div></article>
+					<article class="panel"><div class="panel-heading"><div><p class="eyebrow">Etapas</p><h2>Checklist</h2></div><span class="process-status">${data.checklist.filter((entry) => entry.completed).length}/${data.checklist.length}</span></div><div class="progress" role="progressbar" aria-label="Progresso do checklist" aria-valuemin="0" aria-valuemax="${data.checklist.length}" aria-valuenow="${data.checklist.filter((entry) => entry.completed).length}"><span data-w="${data.checklist.length ? Math.round((data.checklist.filter((entry) => entry.completed).length / data.checklist.length) * 100) : 0}"></span></div><div class="checklist">${data.checklist.map((entry) => `<p class="checklist-auto ${entry.completed ? "done" : ""}"><span aria-hidden="true">${entry.completed ? "✔" : "○"}</span> ${esc(entry.label)}<small class="muted">${entry.completed ? "Anexo enviado." : "Marca sozinho quando um arquivo for anexado. Sem isso não dá para concluir."}</small></p>`).join("") || '<p class="muted">Sem checklist.</p>'}</div></article>
 					<article class="panel"><div class="panel-heading"><div><p class="eyebrow">Documentos</p><h2>Anexos</h2></div></div>${permissions.edit && !data.archived ? `<div class="dropzone" id="dropzone"><span>Arraste um arquivo (JPG, PNG, WEBP ou PDF, até 10 MB) ou</span><div class="inline-form"><label>Tipo<select id="attachment-kind">${kinds.map((kind) => `<option>${esc(kind)}</option>`).join("")}</select></label><label>Arquivo<input type="file" id="attachment-file" accept="image/jpeg,image/png,image/webp,application/pdf" /></label></div><span id="upload-status" class="muted" role="status"></span></div>` : ""}<div>${attachments}</div></article>
 					<article class="panel"><div class="panel-heading"><div><p class="eyebrow">Rastreabilidade</p><h2>Linha do tempo</h2></div>${PP.can("users.audit.view") ? `<a class="table-link" href="/auditoria.html?caseNumber=${encodeURIComponent(data.id)}">Auditoria (IP e alterações) →</a>` : ""}</div><div class="timeline">${timeline}</div></article>${data.serialNumber || data.lotNumber ? `<p><a class="table-link" href="/historico.html?serial=${encodeURIComponent(data.serialNumber || data.lotNumber)}">Ver histórico desta peça (série/lote) →</a></p>` : ""}
 				</section>
@@ -286,11 +284,8 @@ document.head.appendChild(sharedShellScript);
 	async function runTransition(status) {
 		const reopen = ["Encerrado", "Cancelado"].includes(data.status) && status === "Em analise";
 		const needsReason = ["Cancelado", "Improcedente"].includes(status) || reopen;
-		const isApprove = data.type === "Garantia" && status === "Aprovado";
 		const title = reopen ? "Reabrir processo" : `Mover para "${PP.statusLabel(status, data.type)}"`;
 		let body = `<p>${reopen ? "Informe a justificativa da reabertura." : `O processo <strong>${esc(data.id)}</strong> passará de <strong>${esc(PP.statusLabel(data.status, data.type))}</strong> para <strong>${esc(PP.statusLabel(status, data.type))}</strong>.`}</p>`;
-		if (isApprove)
-			body += `<label>Destino da garantia *<select name="destination" required>${options(meta.warrantyDestinations, data.warrantyDestination, "Selecione")}</select></label>`;
 		if (needsReason) body += `<label>${reopen ? "Justificativa" : "Motivo"} *<textarea name="reason" rows="3" maxlength="2000" required></textarea></label>`;
 		else body += '<label>Observação (opcional)<textarea name="reason" rows="2" maxlength="2000"></textarea></label>';
 		const answer = await PP.dialog({ title, body, confirmLabel: reopen ? "Reabrir" : "Confirmar", danger: ["Cancelado", "Improcedente"].includes(status) });
@@ -299,8 +294,7 @@ document.head.appendChild(sharedShellScript);
 		try {
 			await api.patch(`/api/cases/${encodeURIComponent(caseId)}/status`, {
 				status,
-				reason: answer.reason || undefined,
-				destination: answer.destination || undefined
+				reason: answer.reason || undefined
 			});
 			await reload();
 			const canUndo =
@@ -525,26 +519,6 @@ document.head.appendChild(sharedShellScript);
 				await reload();
 			}
 		});
-		root.querySelectorAll("[data-checklist]").forEach((input) =>
-			input.addEventListener("change", async () => {
-				try {
-					await api.patch(`/api/cases/${encodeURIComponent(caseId)}/checklist/${input.dataset.checklist}`, { completed: input.checked });
-					await reload();
-				} catch (error) {
-					if (
-						PP.outbox.queueIfOffline(error, {
-							method: "PATCH",
-							url: `/api/cases/${encodeURIComponent(caseId)}/checklist/${input.dataset.checklist}`,
-							body: { completed: input.checked },
-							label: `${caseId}: checklist`
-						})
-					)
-						return;
-					input.checked = !input.checked;
-					PP.toast(error.message, "error");
-				}
-			})
-		);
 		root.querySelector("#comment-form")?.addEventListener("submit", async (event) => {
 			event.preventDefault();
 			const form = event.currentTarget;

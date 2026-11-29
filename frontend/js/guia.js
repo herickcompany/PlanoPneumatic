@@ -119,12 +119,12 @@ window.PPGuide = [
 		icon: "warranty",
 		capability: "cases.create",
 		paths: ["/garantia.html"],
-		summary: "Fluxo completo de garantia: recebimento da peça, análise técnica (laudo), decisão e destino.",
+		summary: "Fluxo da garantia: recebimento da peça, análise, decisão (procedente ou improcedente) e conclusão.",
 		steps: [
 			"Recebimento: cliente, produto, série/lote e o defeito relatado.",
 			"Análise inicial: anexe fotos e documentos da peça.",
 			"Encaminhamento: decida Procedente ou Improcedente (improcedente exige motivo). O laudo técnico é opcional.",
-			"Ao marcar como Procedente, escolha o destino: reposição, devolução, troca ou arquivo. A logística acompanha coleta e transporte."
+			"Ao marcar como Procedente, use a observação para dizer o que será feito. Depois é só anexar um documento e concluir."
 		],
 		tips: ["“O que falta para avançar”, na tela do processo, lista exatamente o que bloqueia o próximo passo."]
 	},
@@ -136,7 +136,7 @@ window.PPGuide = [
 		summary: "Tudo de um processo num só lugar: status, prazo (SLA), responsável, checklist, anexos, linha do tempo e comentários.",
 		steps: [
 			"Botões de status: só aparecem as mudanças permitidas para o tipo e para o seu perfil.",
-			"Checklist: marque as etapas concluídas. Concluir/encerrar exige checklist completo e ao menos um documento anexado (configurável).",
+			'Checklist: um item só, "Anexar documento", que marca sozinho quando um PDF, foto ou laudo é anexado. Sem ele não dá para concluir.',
 			"Anexos: JPG, PNG, WEBP ou PDF até 10 MB, escolhendo o tipo (foto, laudo, comprovante, documento).",
 			"Comentários: conversa interna da equipe sobre o processo.",
 			"Linha do tempo: quem fez o quê e quando. Tudo fica registrado."

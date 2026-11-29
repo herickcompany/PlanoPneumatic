@@ -66,3 +66,18 @@ As imagens estão em `antes/` (sistema antes da mudança) e `depois/`.
 - Omie: sincronização de `ListarVendedores` e `ListarParcelas`; o cliente guarda `recomendacoes.codigo_vendedor` e `numero_parcelas`. Os nomes dos campos foram testados com respostas simuladas. **Conferir na primeira sincronização real** (Integrações → Sincronizar agora).
 - Débito de carcaça vindo do pedido usa `source = 'case'`. A NF do Omie ligada ao mesmo pedido não gera o débito em dobro.
 - Testes: `orders.test.js` e `sales-data.test.js` novos. Suíte com 108 testes, e2e com 11, lint e formatação, tudo ok.
+
+## Parte 2 (reunião de 29/11)
+
+| Pedido | Como ficou |
+|---|---|
+| Tirar "Processando" da garantia e da troca | Fluxo: Criado → Em análise → Procedente → Concluído → Encerrado. Processos que já estavam em "Processando" ainda podem ser concluídos. O pedido de venda continua com "Em faturamento". |
+| Tirar "Destino da garantia" | O campo não é mais pedido ao marcar Procedente; o que for feito vai na observação. Garantias antigas que têm destino continuam mostrando o valor. |
+| Pedir só 1 documento | O checklist tem um item só, "Anexar documento (PDF, foto ou laudo)". Ele marca sozinho com o primeiro anexo de qualquer tipo e trava a conclusão enquanto não houver anexo. |
+
+### Antes e depois
+| Antes | Depois |
+|---|---|
+| ![antes](antes/08-garantia-etapas.jpg) | ![depois](depois/08-garantia-etapas.jpg) |
+| ![antes](antes/07-garantia-marcar-procedente.jpg) | ![depois](depois/07-garantia-marcar-procedente.jpg) |
+| ![antes](antes/09-checklist.jpg) | ![depois](depois/09-checklist.jpg) |

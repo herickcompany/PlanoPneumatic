@@ -55,7 +55,7 @@ test("allowedTransitions hides decision statuses from operators and adds reopen 
 	assert.ok(allowedTransitions({ role: "technician" }, item).includes("Improcedente"));
 	assert.deepEqual(allowedTransitions({ role: "manager" }, { type: "Garantia", status: "Cancelado" }), ["Em analise"]);
 	assert.deepEqual(allowedTransitions({ role: "auditor" }, item), []);
-	assert.equal(validateTransition({ role: "manager" }, item, "Concluido", { checklist: [], attachmentCount: 0 }).code, "INVALID_TRANSITION");
+	assert.equal(validateTransition({ role: "manager" }, item, "Concluido", { attachmentCount: 0 }).code, "INVALID_TRANSITION");
 });
 
 test("file type sniffing and spreadsheet formula neutralization", () => {
