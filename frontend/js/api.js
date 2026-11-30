@@ -503,8 +503,10 @@
 					const entry = pending[0];
 					try {
 						if (entry.request) {
-							await request(entry.request.url, { method: entry.request.method, json: entry.request.body });
-							toast(`"${entry.request.label}" enviado (estava na fila offline).`, "success");
+							const result = await request(entry.request.url, { method: entry.request.method, json: entry.request.body });
+							if (result?.duplicateDiscarded)
+								toast(`"${entry.request.label}" já estava cadastrada: valeu a que já existia e a duplicada foi descartada.`, "info");
+							else toast(`"${entry.request.label}" enviado (estava na fila offline).`, "success");
 						} else {
 							const result = await api.post("/api/cases", entry.payload);
 							toast(`Processo ${result.case.id} enviado (estava na fila offline).`, "success");

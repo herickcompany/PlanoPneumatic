@@ -6,6 +6,7 @@ const { requireAuth } = require("../middleware/auth");
 const { badRequest, conflict, forbidden, notFound, wrap } = require("../middleware/errors");
 const { optionalText, requiredText, optionalDocument, money } = require("../validators/cases");
 const { likeTerm } = require("../services/caseFilters");
+const { audit } = require("../services/audit");
 const omie = require("../services/omie");
 const omieProducts = require("../services/omieProducts");
 const salesData = require("../services/salesData");
@@ -164,9 +165,18 @@ router.get(
 		const { q, limit, includeInactive, page, omie: omieFilter } = searchSchema.parse(request.query);
 		const values = [];
 		const clauses = [includeInactive === "true" ? "TRUE" : "active = TRUE"];
+		// Mais parecido com o digitado primeiro: codigo igual, codigo que comeca com o termo, codigo que contem, descricao.
+		let orderBy = "code";
 		if (q) {
-			values.push(likeTerm(q));
-			clauses.push(`(code ILIKE $${values.length} OR description ILIKE $${values.length})`);
+			const like = likeTerm(q);
+			values.push(like);
+			const contains = values.length;
+			clauses.push(`(code ILIKE $${contains} OR description ILIKE $${contains})`);
+			values.push(q.trim());
+			const exact = values.length;
+			values.push(like.slice(1)); // "termo%" (sem o % inicial)
+			const prefix = values.length;
+			orderBy = `CASE WHEN LOWER(code) = LOWER($${exact}) THEN 0 WHEN code ILIKE $${prefix} THEN 1 WHEN code ILIKE $${contains} THEN 2 ELSE 3 END, LENGTH(code), code`;
 		}
 		if (omieFilter === "none") clauses.push("omie_status IS NULL");
 		else if (omieFilter) {
@@ -174,7 +184,7 @@ router.get(
 			clauses.push(`omie_status = $${values.length}`);
 		}
 		const { rows } = await database.query(
-			`SELECT ${PRODUCT_FIELDS} FROM products WHERE ${clauses.join(" AND ")} ORDER BY code LIMIT ${limit} OFFSET ${(page - 1) * limit}`,
+			`SELECT ${PRODUCT_FIELDS} FROM products WHERE ${clauses.join(" AND ")} ORDER BY ${orderBy} LIMIT ${limit} OFFSET ${(page - 1) * limit}`,
 			values
 		);
 		return response.json({ products: rows, omieConfigured: omie.isConfigured() });
@@ -186,6 +196,23 @@ router.post(
 	wrap(async (request, response) => {
 		requireRegistryWrite(request);
 		const data = productSchema.parse(request.body);
+		// Cadastro que estava na fila offline (o aparelho manda a data em que foi guardado).
+		const queuedAt = z.string().datetime().safeParse(request.body.offlineQueuedAt).data || null;
+		// Reenvio offline: se a peca ja foi cadastrada (mesmo codigo, sem diferenciar maiusculas/espacos),
+		// vale a que ja existe; a da fila e descartada e o descarte fica no historico.
+		const discardIfDuplicate = async (existing) => {
+			await audit("PRODUCT_DUPLICATE_DISCARDED", {
+				actorId: request.user.id,
+				entityType: "product",
+				entityId: existing.id,
+				details: { code: data.code, discardedDescription: data.description, keptProductId: existing.id, keptDescription: existing.description, queuedAt }
+			});
+			return response.status(200).json({ product: existing, duplicateDiscarded: true });
+		};
+		if (queuedAt) {
+			const { rows } = await database.query(`SELECT ${PRODUCT_FIELDS} FROM products WHERE LOWER(BTRIM(code)) = LOWER(BTRIM($1)) LIMIT 1`, [data.code]);
+			if (rows[0]) return discardIfDuplicate(rows[0]);
+		}
 		// Com o Omie ligado, a peca nova entra na fila de aprovacao e precisa da unidade.
 		const status = omieProducts.initialStatus();
 		if (status && !data.unit) throw badRequest("Informe a unidade da peca (exigida pelo Omie).", "UNIT_REQUIRED");
@@ -196,6 +223,11 @@ router.post(
 			);
 			return response.status(201).json({ product: rows[0] });
 		} catch (error) {
+			if (queuedAt && error.code === "23505") {
+				// Outra pessoa cadastrou a mesma peca no instante do reenvio.
+				const { rows } = await database.query(`SELECT ${PRODUCT_FIELDS} FROM products WHERE code = $1`, [data.code]);
+				if (rows[0]) return discardIfDuplicate(rows[0]);
+			}
 			return duplicate(error, "Ja existe um produto com este codigo.");
 		}
 	})
