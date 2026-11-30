@@ -467,3 +467,48 @@ test("serial/lot filter finds a part across orders, exchanges and warranties (F1
 		delete process.env.METRICS_TOKEN;
 	}
 });
+
+test("busca de produtos: codigo igual primeiro, depois comeca com, depois contem, depois descricao", async () => {
+	const operator = await h.createUser("operator");
+	for (const [code, description] of [
+		["10351", "CARCACA CILINDRO"],
+		["1351", "REPARO SECADOR"],
+		["351", "VALVULA"],
+		["3510", "PECA X"],
+		["ZZ", "kit 351 especial"]
+	]) {
+		assert.equal((await h.api("POST", "/api/products", { token: operator.token, body: { code, description } })).status, 201);
+	}
+	const { products } = (await h.api("GET", "/api/products?q=351", { token: operator.token })).body;
+	assert.deepEqual(
+		products.map((product) => product.code),
+		["351", "3510", "1351", "10351", "ZZ"]
+	);
+});
+
+test("reenvio offline de peca duplicada: vale a ja cadastrada e o descarte vai para a auditoria", async () => {
+	const operator = await h.createUser("operator");
+	const first = await h.api("POST", "/api/products", { token: operator.token, body: { code: "CP-90", description: "Compressor original" } });
+	assert.equal(first.status, 201);
+	const queuedAt = new Date().toISOString();
+	const replay = await h.api("POST", "/api/products", {
+		token: operator.token,
+		body: { code: " cp-90 ", description: "Compressor da fila", offlineQueuedAt: queuedAt }
+	});
+	assert.equal(replay.status, 200);
+	assert.equal(replay.body.duplicateDiscarded, true);
+	assert.equal(replay.body.product.id, first.body.product.id);
+	assert.equal(replay.body.product.description, "Compressor original");
+	const { rows } = await h.database.query("SELECT COUNT(*)::int AS total FROM products WHERE LOWER(code) = 'cp-90'");
+	assert.equal(rows[0].total, 1);
+	const logged = await h.database.query("SELECT details FROM audit_log WHERE action = 'PRODUCT_DUPLICATE_DISCARDED'");
+	assert.equal(logged.rows.length, 1);
+	assert.equal(logged.rows[0].details.discardedDescription, "Compressor da fila");
+	// Sem a marca da fila, duplicar continua sendo erro.
+	assert.equal((await h.api("POST", "/api/products", { token: operator.token, body: { code: "CP-90", description: "x" } })).status, 409);
+	// Peca nova vinda da fila e cadastrada normalmente.
+	assert.equal(
+		(await h.api("POST", "/api/products", { token: operator.token, body: { code: "CP-91", description: "Nova", offlineQueuedAt: queuedAt } })).status,
+		201
+	);
+});

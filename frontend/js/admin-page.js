@@ -1654,6 +1654,19 @@ document.head.appendChild(sharedShellScript);
 					PP.toast("Cadastrado.", "success");
 					render();
 				} catch (error) {
+					// Sem conexao, o cadastro de peça vai para a fila offline (duplicadas sao descartadas no reenvio).
+					if (
+						tab === "products" &&
+						PP.outbox.queueIfOffline(error, {
+							method: "POST",
+							url: "/api/products",
+							body: { ...Object.fromEntries(new FormData(form)), offlineQueuedAt: new Date().toISOString() },
+							label: `Peça ${form.elements.code?.value || ""}`.trim()
+						})
+					) {
+						form.reset();
+						return;
+					}
 					if (!PP.applyServerErrors(form, error)) document.querySelector("#registry-feedback").textContent = error.message;
 				}
 			});

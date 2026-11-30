@@ -45,6 +45,7 @@ const AUDIT_ACTIONS = Object.freeze({
 	WEBHOOK_CREATED: "Webhook criado",
 	WEBHOOK_UPDATED: "Webhook alterado",
 	CASE_EVENT: "Evento de processo",
+	PRODUCT_DUPLICATE_DISCARDED: "Peça duplicada da fila offline descartada (já estava cadastrada)",
 	OMIE_PRODUCT_APPROVED: "Peça aprovada para envio ao Omie",
 	OMIE_PRODUCT_SENT: "Peça cadastrada no Omie",
 	OMIE_PRODUCT_LINKED: "Peça já existia no Omie (cadastros ligados)",
