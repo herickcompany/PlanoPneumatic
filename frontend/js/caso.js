@@ -63,7 +63,7 @@ document.head.appendChild(sharedShellScript);
 			? data.items
 			: [{ productCode: data.productCode, description: data.product, quantity: data.quantity, unitPrice: data.unitPrice, notes: "", carcass: false }];
 	const MAIN_PATH = {
-		"Pedido de venda": ["Criado", "Em analise", "Aprovado", "Em faturamento", "Concluido", "Encerrado"],
+		"Pedido de venda": ["Criado", "Em analise", "Em faturamento", "Concluido", "Encerrado"],
 		"Base de troca": ["Criado", "Em analise", "Aprovado", "Concluido", "Encerrado"],
 		Garantia: ["Criado", "Em analise", "Aprovado", "Concluido", "Encerrado"]
 	};
@@ -150,7 +150,7 @@ document.head.appendChild(sharedShellScript);
 	function divergenceBanner() {
 		const issues = data.commercialDivergence?.issues;
 		if (!issues?.length) return data.omieOrderNumber ? `<p class="omie-check">✔ Itens conferem com o pedido ${esc(data.omieOrderNumber)} do Omie.</p>` : "";
-		return `<div class="draft-banner mt-12" role="alert"><span><strong>Divergência comercial com o pedido ${esc(data.omieOrderNumber)} do Omie — revisão do gerente necessária antes de aprovar:</strong><ul class="compact-list">${issues.map((issue) => `<li><strong>${esc(issue.code)}</strong>: ${esc((DIVERGENCE_TEXT[issue.kind] || (() => issue.kind))(issue))}</li>`).join("")}</ul></span></div>`;
+		return `<div class="draft-banner mt-12" role="alert"><span><strong>Divergência comercial com o pedido ${esc(data.omieOrderNumber)} do Omie — revisão do gerente necessária antes de faturar:</strong><ul class="compact-list">${issues.map((issue) => `<li><strong>${esc(issue.code)}</strong>: ${esc((DIVERGENCE_TEXT[issue.kind] || (() => issue.kind))(issue))}</li>`).join("")}</ul></span></div>`;
 	}
 
 	function render() {

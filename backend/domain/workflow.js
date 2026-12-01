@@ -9,8 +9,11 @@ const common = {
 };
 
 const transitions = Object.freeze({
+	// Pedido de venda sem a etapa "Aprovado": Em analise vai direto para Em faturamento.
+	// "Aprovado" fica so para os pedidos que ja estavam nessa etapa poderem seguir.
 	"Pedido de venda": {
 		...common,
+		"Em analise": ["Aguardando documento", "Em faturamento", "Cancelado"],
 		Aprovado: ["Em faturamento", "Em analise", "Cancelado"],
 		"Em faturamento": ["Concluido"]
 	},
