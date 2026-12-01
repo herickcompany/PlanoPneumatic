@@ -8,6 +8,7 @@ Acesse com seu e-mail e senha. O menu lateral mostra só o que seu perfil pode u
 - **Pedido de venda / Base de troca / Garantia:** formulários completos. O CPF/CNPJ é validado e o valor é formatado. Digite 2+ letras no cliente ou no código do produto para preencher a partir do cadastro. O sistema guarda um **rascunho** no seu navegador; se a conexão cair ao salvar, o processo entra numa fila e é enviado quando a internet voltar.
 
 ### Pedido de venda
+- **Etapas:** Criado → Em análise → Em faturamento → Concluído → Encerrado (sem a etapa "Aprovado").
 - **Cliente:** ao escolher um cliente cadastrado, o **vendedor** e o **prazo** são preenchidos sozinhos (cadastro do cliente no Omie; se não houver, o último pedido do cliente no Omie ou no app; se não houver, o representante do cliente). Dá para alterar.
 - **Itens e valores:** todos os produtos ficam numa tabela só. Digite o **código** ou a **descrição** (2+ letras) e o outro campo se completa pelo cadastro. Cada item tem **observação** própria e a marcação **Base de troca** (vem marcada sozinha para peça remanufaturada).
 - **Histórico de venda:** ao escolher o produto (ou no botão "Histórico" da linha) aparecem as últimas 15 vendas da peça **para este cliente** e **no geral** (pedidos do Omie e do app). Clique no valor para usar no item.

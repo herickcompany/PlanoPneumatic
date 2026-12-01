@@ -129,8 +129,8 @@ test("closing needs one attachment of any kind (the one-item checklist); allowed
 	const caseNumber = await h.createCase(operator.token, "Pedido de venda");
 	const status = (body, token = manager.token) => h.api("PATCH", `/api/cases/${caseNumber}/status`, { token, body });
 	await status({ status: "Em analise" });
-	await status({ status: "Aprovado" });
-	await status({ status: "Em faturamento" });
+	assert.equal((await status({ status: "Aprovado" })).body.code, "INVALID_TRANSITION", "pedido nao tem mais a etapa Aprovado");
+	assert.equal((await status({ status: "Em faturamento" })).status, 200, "Em analise vai direto para Em faturamento");
 	const blockedDocument = await status({ status: "Concluido" });
 	assert.equal(blockedDocument.status, 422);
 	assert.equal(blockedDocument.body.code, "DOCUMENT_REQUIRED");

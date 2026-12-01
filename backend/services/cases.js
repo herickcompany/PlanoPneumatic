@@ -303,7 +303,7 @@ async function validateAgainstOmie(created, user, data) {
 					manager.id,
 					created.id,
 					"COMMERCIAL_DIVERGENCE",
-					`O processo ${created.case_number} diverge do pedido ${order.orderNumber} do Omie. Revise antes de aprovar.`
+					`O processo ${created.case_number} diverge do pedido ${order.orderNumber} do Omie. Revise antes de faturar.`
 				);
 		} else await addEvent(database, created.id, "VALIDACAO", `Itens conferem com o pedido ${order.orderNumber} do Omie`, user);
 	} catch (error) {
