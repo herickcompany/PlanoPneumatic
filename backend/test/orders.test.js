@@ -150,3 +150,17 @@ test("saldo de carcacas por produto: quais clientes devem cada peca", async () =
 	assert.equal(summary.totals.debtors, 2, "clientes distintos");
 	assert.equal((await h.api("GET", "/api/carcass/summary?groupBy=product&q=valvula", { token: operator.token })).body.rows.length, 1);
 });
+
+test("busca por produto: codigo exato vem antes de codigo parcial e de descricao", async () => {
+	const { operator, customer } = await scenario();
+	const carcass = (productCode, description, documentReference) =>
+		order(operator.token, customer, [{ productCode, description, quantity: 1, unitPrice: 100, carcass: true }], { documentReference });
+	await carcass("351", "COMPRESSOR WABCO ALTO", "D1");
+	await carcass("1116", "VALVULA RELE HALDEX RE4-950351009", "D2");
+	await carcass("3512", "SECADOR DE AR", "D3");
+	const search = async (q) =>
+		(await h.api("GET", `/api/carcass/summary?groupBy=product&q=${encodeURIComponent(q)}`, { token: operator.token })).body.rows.map((row) => row.name);
+	assert.deepEqual(await search("351"), ["351"], "codigo exato: so ele (nem 3512, nem descricao com 351)");
+	assert.deepEqual((await search("35")).sort(), ["351", "3512"], "sem codigo exato: codigos que contem o termo");
+	assert.deepEqual(await search("haldex"), ["1116"], "sem codigo: procura na descricao");
+});
