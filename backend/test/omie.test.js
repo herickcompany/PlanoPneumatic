@@ -266,7 +266,11 @@ test("selecao Omie: lista do espelho (mais recentes primeiro), abre so os escolh
 		live.body.orders.map((row) => row.number),
 		["1003", "1002"]
 	);
-	assert.equal(calls.find((call) => call.call === "ListarPedidos").param[0].filtrar_por_data_de, "01/11/2026");
+	// A consulta da tela e a carga em segundo plano chamam o Omie ao mesmo tempo: a ordem entre elas varia.
+	assert.ok(
+		calls.some((call) => call.call === "ListarPedidos" && call.param[0].filtrar_por_data_de === "01/11/2026"),
+		"a consulta da tela filtra pelo periodo"
+	);
 	// A carga disparada em segundo plano preenche o espelho.
 	await omieImport.idle();
 	assert.equal((await h.api("GET", "/api/omie/mirror", { token: manager.token })).body.orders.count, 3);
@@ -321,7 +325,10 @@ test("selecao Omie: notas de devolucao aparecem marcadas e viram base de troca",
 	assert.equal(list.status, 200);
 	assert.equal(list.body.invoices[0].isReturn, true);
 	assert.equal(list.body.invoices[0].type, "entrada");
-	assert.equal(calls.find((call) => call.call === "ListarNF").param[0].tpNF, "0");
+	assert.ok(
+		calls.some((call) => call.call === "ListarNF" && call.param[0].tpNF === "0"),
+		"a consulta da tela filtra notas de entrada"
+	);
 	const imported = await h.api("POST", "/api/omie/import", { token: manager.token, body: { kind: "invoices", type: "Base de troca", refs: ["456"] } });
 	assert.equal(imported.body.created, 1, JSON.stringify(imported.body));
 });

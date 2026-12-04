@@ -280,7 +280,22 @@ async function summary({ groupBy = "customer", q, representativeId, customerId, 
 			(a, b) => b.outstanding - a.outstanding || a.productCode.localeCompare(b.productCode) || a.customerName.localeCompare(b.customerName)
 		)
 	}));
-	if (term)
+	if (term && groupBy === "product") {
+		// Por produto, o codigo manda: codigo exato > codigo que contem o termo > descricao.
+		// Assim "351" nao traz uma peca que so tem 351 no meio da descricao.
+		const code = (row) => row.name.toLowerCase();
+		const exact = rows.filter((row) => code(row) === term);
+		const partial = rows.filter((row) => code(row).includes(term));
+		rows = exact.length
+			? exact
+			: partial.length
+				? partial
+				: rows.filter((row) =>
+						String(row.productDescription || "")
+							.toLowerCase()
+							.includes(term)
+					);
+	} else if (term)
 		rows = rows.filter(
 			(row) =>
 				row.name.toLowerCase().includes(term) ||

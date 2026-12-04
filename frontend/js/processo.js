@@ -143,6 +143,8 @@ document.head.appendChild(sharedShellScript);
 			};
 			field("productCode").addEventListener("input", (event) => search(event.target.value, "code"));
 			field("description").addEventListener("input", (event) => search(event.target.value, "description"));
+			field("productCode").addEventListener("focus", (event) => search(event.target.value, "code"));
+			field("description").addEventListener("focus", (event) => search(event.target.value, "description"));
 			field("productCode").addEventListener("change", (event) => fill(productCache.get(`c:${event.target.value.trim().toLowerCase()}`), "code"));
 			field("description").addEventListener("change", (event) => fill(productCache.get(`d:${event.target.value.trim().toLowerCase()}`), "description"));
 			row.addEventListener("focusin", () => {
@@ -168,6 +170,23 @@ document.head.appendChild(sharedShellScript);
 		body.addEventListener("change", saveDraftSoon);
 		window.__addItemRow = addRow;
 		window.__clearItemRows = () => body.replaceChildren();
+		// Rascunho restaurado: busca as pecas das linhas para o historico e o "codigo <-> descricao" voltarem a funcionar.
+		window.__primeItemProducts = async () => {
+			const codes = [
+				...new Set(
+					readItems()
+						.map((item) => item.productCode)
+						.filter((code) => code.length >= 2)
+				)
+			];
+			for (const code of codes) {
+				try {
+					rememberProducts((await api.get(`/api/products?q=${encodeURIComponent(code)}&limit=10`)).products);
+				} catch {
+					/* opcional */
+				}
+			}
+		};
 		addRow();
 	}
 
@@ -309,6 +328,36 @@ document.head.appendChild(sharedShellScript);
 		});
 		form.client.addEventListener("input", searchCustomers);
 		form.productCode?.addEventListener("input", searchProducts);
+		// Ao entrar no campo ja preenchido (ex.: rascunho restaurado), carrega as sugestoes do texto atual.
+		form.client.addEventListener("focus", searchCustomers);
+		form.productCode?.addEventListener("focus", searchProducts);
+		// Depois de restaurar o rascunho: liga de novo o cliente (e a peca) ao cadastro, como se tivessem sido escolhidos.
+		window.__relinkRegistry = async () => {
+			const name = form.client.value.trim();
+			if (name.length >= 2) {
+				try {
+					customers = (await api.get(`/api/customers?q=${encodeURIComponent(name)}&limit=8`)).customers;
+					customerList.innerHTML = customers
+						.map((customer) => `<option value="${esc(customer.name)}">${esc(PP.maskDocument(customer.document || ""))}</option>`)
+						.join("");
+					const match = customers.find((customer) => customer.name.toLowerCase() === name.toLowerCase());
+					if (match) form.dataset.customerId = match.id;
+				} catch {
+					/* opcional */
+				}
+			}
+			const code = form.productCode?.value.trim();
+			if (code && code.length >= 2) {
+				try {
+					products = (await api.get(`/api/products?q=${encodeURIComponent(code)}&limit=8`)).products;
+					productList.innerHTML = products.map((product) => `<option value="${esc(product.code)}">${esc(product.description)}</option>`).join("");
+					const match = products.find((product) => product.code.toLowerCase() === code.toLowerCase());
+					if (match) form.dataset.productId = match.id;
+				} catch {
+					/* opcional */
+				}
+			}
+		};
 		form.client.addEventListener("change", () => {
 			const match = customers.find((customer) => customer.name === form.client.value);
 			if (match?.document && !form.clientDocument.value) {
@@ -377,7 +426,8 @@ document.head.appendChild(sharedShellScript);
 	const readForm = () => {
 		const values = {};
 		for (const element of form.elements) if (element.name && element.type !== "submit") values[element.name] = element.value;
-		return { values, items: readItems(), savedAt: new Date().toISOString() };
+		const links = { customerId: form.dataset.customerId || null, productId: form.dataset.productId || null };
+		return { values, items: readItems(), links, savedAt: new Date().toISOString() };
 	};
 	const saveDraft = () => {
 		const draft = readForm();
@@ -390,13 +440,19 @@ document.head.appendChild(sharedShellScript);
 		}
 	};
 	const saveDraftSoon = PP.debounce(saveDraft, 400);
-	function restoreDraft(draft) {
+	async function restoreDraft(draft) {
 		for (const [name, value] of Object.entries(draft.values)) if (form.elements[name]) form.elements[name].value = value;
+		if (draft.links?.customerId) form.dataset.customerId = draft.links.customerId;
+		if (draft.links?.productId) form.dataset.productId = draft.links.productId;
 		if (draft.items?.length) {
 			window.__clearItemRows?.();
 			draft.items.forEach((item) => window.__addItemRow?.(item));
 		}
 		updateTotal();
+		// Rascunhos antigos (sem as ligacoes) ou cadastro alterado: liga de novo pelo nome/codigo.
+		await window.__relinkRegistry?.();
+		await window.__primeItemProducts?.();
+		loadSalesDefaults();
 	}
 	function offerDraft() {
 		let draft;
