@@ -44,8 +44,11 @@ Tela inicial após o login. Mostra:
 ### 4.2 Triagem (`/triagem.html`)
 Abertura assistida de um novo processo em etapas (identificação do cliente/item → escolha do tipo de processo → confirmação), com barra de progresso e painel de resumo lateral. Ao concluir, o processo é criado e o usuário segue para a tela específica do tipo escolhido.
 
-### 4.3 Pedido de venda / Base de troca / Garantia
-Telas de detalhamento específicas para cada tipo de processo (`pedido-venda.html`, `base-troca.html`, `garantia.html`), com campos próprios do tipo (ex.: motivo da troca, condição do item, análise técnica de garantia, nível de risco). Todas compartilham o mesmo esqueleto visual (cabeçalho do processo, status, formulário) e o mesmo fluxo de salvamento.
+### 4.3 Pedido de venda / Garantia
+Telas de detalhamento específicas para cada tipo de processo (`pedido-venda.html`, `garantia.html`), com campos próprios do tipo (ex.: condição do item, análise técnica de garantia, nível de risco). Compartilham o mesmo esqueleto visual (cabeçalho do processo, status, formulário) e o mesmo fluxo de salvamento.
+
+### 4.3.1 Carcaças próprias (`/carcacas-proprias.html`)
+Substitui a antiga tela "Registrar troca". Registra a entrada de carcaças próprias recebidas de fornecedores (fornecedor do cadastro do Omie, buscado por nome ou CPF/CNPJ, ou digitado à mão), mantém o banco de peças (saldo por código e condição), registra retiradas (quem retirou) e mostra o relatório de movimentação, com estorno pelo gerente. O endereço antigo `base-troca.html` só redireciona para esta tela.
 
 ### 4.4 Histórico (`/historico.html`)
 Busca e gestão de processos já existentes:

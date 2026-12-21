@@ -61,7 +61,7 @@ Essa separação por tipo (em vez de tudo solto na raiz de `frontend/`) foi adot
 - Deixar claro o que é "app shell" (PWA: manifest/sw/ícones) do que é conteúdo de página.
 - Preparar o projeto para crescer sem virar uma pasta única com dezenas de arquivos misturados.
 
-As **URLs continuam as mesmas de antes** (`/base-troca.html`, `/app.js` etc.) — só a localização física dos arquivos mudou. Isso é resolvido em tempo de infraestrutura:
+As **URLs continuam as mesmas de antes** (`/carcacas-proprias.html`, `/app.js` etc.; o antigo `/base-troca.html` hoje só redireciona para `/carcacas-proprias.html`) — só a localização física dos arquivos mudou. Isso é resolvido em tempo de infraestrutura:
 - **Nginx**: a regra `try_files /html$uri $uri $uri/ /html/index.html;` tenta primeiro o caminho dentro de `html/` (para páginas), depois o caminho literal (para `css/`, `js/`, `icons/`), e por fim cai no `index.html` como fallback de SPA.
 - **Express**: dois `express.static` encadeados — um para a raiz de `frontend/` (css/js/icons/manifest/sw) e outro para `frontend/html/` (páginas) — resolvem o mesmo problema quando o backend serve o frontend diretamente.
 

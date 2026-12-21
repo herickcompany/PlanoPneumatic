@@ -65,7 +65,8 @@ const searchSchema = z.object({
 	limit: z.coerce.number().int().min(1).max(100).default(20),
 	includeInactive: z.enum(["true", "false"]).optional(),
 	omie: z.enum(["pending_approval", "sending", "synced", "error", "none"]).optional(),
-	page: z.coerce.number().int().min(1).default(1)
+	page: z.coerce.number().int().min(1).default(1),
+	supplier: z.enum(["true", "false"]).optional()
 });
 
 function requireRegistryWrite(request) {
@@ -84,9 +85,10 @@ function duplicate(error, message) {
 router.get(
 	"/customers",
 	wrap(async (request, response) => {
-		const { q, limit, includeInactive, page } = searchSchema.parse(request.query);
+		const { q, limit, includeInactive, page, supplier } = searchSchema.parse(request.query);
 		const values = [];
 		const clauses = [includeInactive === "true" ? "TRUE" : "active = TRUE"];
+		if (supplier) clauses.push(supplier === "true" ? "is_supplier = TRUE" : "is_supplier = FALSE");
 		if (q) {
 			values.push(likeTerm(q));
 			const digits = q.replace(/\D/g, "");

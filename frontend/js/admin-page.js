@@ -2557,6 +2557,571 @@ document.head.appendChild(sharedShellScript);
 		await Promise.all([renderCards(), renderCurrent()]);
 	}
 
+	// ------------------------------------------------- Carcacas proprias (base de troca)
+	// Pecas usadas recebidas de fornecedores. Entrada em tres passos (fornecedor, produtos, observacoes) vai para
+	// o banco de pecas; retirada registra quem retirou; movimentacao lista tudo e permite estorno.
+	const OWN_CONDITIONS = { aproveitavel: ["green", "Aproveitável"], refugada: ["red", "Refugada"] };
+	const OWN_KINDS = { entry: ["blue", "Entrada"], withdrawal: ["orange", "Retirada"] };
+	const OWN_PAGE_SIZE = 50;
+	const ownConditionLabel = (value) => OWN_CONDITIONS[value]?.[1] || value || "";
+	const ownConditionBadge = (value) => {
+		const [tone, label] = OWN_CONDITIONS[value] || ["", value || "—"];
+		return `<span class="table-status ${tone}">${esc(label)}</span>`;
+	};
+
+	async function ownCarcassPage() {
+		const canManage = PP.can("carcass.manage");
+		const canReverse = PP.can("carcass.reverse");
+		const state = {
+			view: "stock",
+			refocus: "",
+			stockQ: "",
+			withdrawn: { from: "", to: "", q: "", page: 1 },
+			moves: { from: "", to: "", productCode: "", supplier: "", kind: "", page: 1 }
+		};
+		const conditionOptions = (selected = "") =>
+			`<option value="">Selecione</option>${Object.entries(OWN_CONDITIONS)
+				.map(([value, [, label]]) => `<option value="${value}" ${value === selected ? "selected" : ""}>${label}</option>`)
+				.join("")}`;
+		// A busca redesenha a tabela inteira: devolve o foco (e o cursor no fim) ao campo em que se digitava.
+		const refocusFilter = (filters) => {
+			const input = state.refocus && filters.elements[state.refocus];
+			state.refocus = "";
+			if (!input) return;
+			input.focus();
+			input.setSelectionRange?.(input.value.length, input.value.length);
+		};
+
+		const entryForm = canManage
+			? `<form id="own-entry-form" class="form own-entry-form" novalidate>
+				<section class="triage-section">
+					<div class="section-heading"><div><p class="eyebrow">01 · Fornecedor</p><h2>Quem entregou as peças</h2></div><button class="button button-secondary compact-button" type="button" id="own-supplier-mode">Digitar manualmente</button></div>
+					<div class="field-grid">
+						<label>Fornecedor *<input name="supplierName" list="own-supplier-list" autocomplete="off" maxlength="180" placeholder="Digite 2 letras do nome ou o CPF/CNPJ" /></label>
+						<label>CPF/CNPJ<input name="supplierDocument" readonly maxlength="18" placeholder="Preenchido ao escolher o fornecedor" /></label>
+						<label>Documento<input name="document" maxlength="120" placeholder="NF, romaneio" /></label>
+					</div>
+					<input type="hidden" name="supplierId" /><datalist id="own-supplier-list"></datalist>
+					<p class="muted" id="own-supplier-hint">Os fornecedores vêm do cadastro do Omie. Não achou? Use “Digitar manualmente”.</p>
+				</section>
+				<section class="triage-section">
+					<div class="section-heading"><div><p class="eyebrow">02 · Produtos</p><h2>Peças recebidas</h2></div><button class="button button-secondary compact-button" type="button" id="own-add-item">+ Produto</button></div>
+					<div class="table-wrap"><table class="items-table" aria-label="Produtos recebidos"><thead><tr><th>Código *</th><th>Descrição</th><th>Condição *</th><th>Qtd *</th><th><span class="sr-only">Remover</span></th></tr></thead><tbody id="own-items"></tbody></table></div>
+					<datalist id="own-product-list"></datalist>
+				</section>
+				<section class="triage-section">
+					<div class="section-heading"><div><p class="eyebrow">03 · Observações</p><h2>Contexto da entrada</h2></div></div>
+					<label>Observações<textarea name="notes" rows="3" maxlength="1000" placeholder="Opcional"></textarea></label>
+				</section>
+				<div class="form-actions">
+					<p id="own-entry-feedback" class="feedback" role="alert"></p>
+					<button class="button button-secondary" type="reset">Limpar</button><button class="button button-primary" type="submit">Registrar entrada <span>→</span></button>
+				</div>
+			</form>`
+			: "";
+
+		set(`${entryForm}
+			<nav class="tabs" role="tablist" aria-label="Visões das carcaças próprias"><button class="active" role="tab" aria-selected="true" data-own-view="stock">Banco de peças</button><button role="tab" aria-selected="false" data-own-view="withdrawn">Peças retiradas</button><button role="tab" aria-selected="false" data-own-view="moves">Movimentação</button></nav>
+			<div id="own-view" aria-live="polite"></div>`);
+
+		// ---- Formulario de entrada
+		function bindEntryForm() {
+			const form = content().querySelector("#own-entry-form");
+			if (!form) return;
+			const fields = form.elements;
+			const nameInput = fields.supplierName;
+			const docInput = fields.supplierDocument;
+			const idInput = fields.supplierId;
+			const modeButton = form.querySelector("#own-supplier-mode");
+			const hint = form.querySelector("#own-supplier-hint");
+			const feedback = form.querySelector("#own-entry-feedback");
+			const itemsBody = form.querySelector("#own-items");
+			const productList = form.querySelector("#own-product-list");
+			const suppliers = new Map();
+			const products = new Map();
+			let manual = false;
+
+			// Passo 1: fornecedor do cadastro (sugestoes "nome — CPF/CNPJ (so digitos)") ou digitado a mao.
+			// O datalist nativo filtra as opcoes por trecho do valor: os digitos crus fazem a busca por CPF/CNPJ
+			// sem pontuacao continuar mostrando sugestoes. Sem documento, o id evita que homonimos se sobrescrevam.
+			const supplierKey = (supplier) => {
+				const digits = String(supplier.document || "").replace(/\D/g, "");
+				return digits ? `${supplier.name} — ${PP.formatDocument(digits)} (${digits})` : `${supplier.name} (cód. ${supplier.id})`;
+			};
+			const searchSuppliers = PP.debounce(async (term) => {
+				if (manual || term.trim().length < 2) return;
+				try {
+					const { customers } = await api.get(`/api/customers?supplier=true&limit=20&q=${encodeURIComponent(term.trim())}`);
+					form.querySelector("#own-supplier-list").innerHTML = customers
+						.map((supplier) => {
+							const key = supplierKey(supplier);
+							suppliers.set(key, supplier);
+							return `<option value="${esc(key)}"></option>`;
+						})
+						.join("");
+				} catch {
+					/* sugestoes sao opcionais */
+				}
+			}, 250);
+			nameInput.addEventListener("input", () => {
+				PP.setFieldError(nameInput, "");
+				if (manual) return;
+				const picked = suppliers.get(nameInput.value);
+				if (picked) {
+					idInput.value = picked.id;
+					nameInput.value = picked.name;
+					docInput.value = picked.document ? PP.formatDocument(picked.document) : "";
+					return;
+				}
+				idInput.value = "";
+				docInput.value = "";
+				searchSuppliers(nameInput.value);
+			});
+			docInput.addEventListener("input", () => {
+				if (!manual) return;
+				docInput.value = PP.formatDocument(docInput.value);
+				PP.setFieldError(docInput, "");
+			});
+			docInput.addEventListener("blur", () => {
+				if (manual) PP.setFieldError(docInput, docInput.value && !PP.isValidDocument(docInput.value) ? "CPF ou CNPJ inválido." : "");
+			});
+			const setManual = (value) => {
+				manual = value;
+				idInput.value = "";
+				docInput.value = "";
+				docInput.readOnly = !manual;
+				docInput.inputMode = manual ? "numeric" : "";
+				docInput.placeholder = manual ? "CPF ou CNPJ (opcional)" : "Preenchido ao escolher o fornecedor";
+				nameInput.placeholder = manual ? "Nome ou razão social" : "Digite 2 letras do nome ou o CPF/CNPJ";
+				if (manual) nameInput.removeAttribute("list");
+				else nameInput.setAttribute("list", "own-supplier-list");
+				modeButton.textContent = manual ? "Buscar no cadastro" : "Digitar manualmente";
+				hint.textContent = manual
+					? "Fornecedor digitado à mão: informe o nome e, se tiver, o CPF/CNPJ."
+					: "Os fornecedores vêm do cadastro do Omie. Não achou? Use “Digitar manualmente”.";
+				PP.setFieldError(nameInput, "");
+				PP.setFieldError(docInput, "");
+				nameInput.focus();
+			};
+			modeButton.addEventListener("click", () => setManual(!manual));
+
+			// Passo 2: produtos (codigo com sugestoes preenche a descricao).
+			// Codigo comparado sem diferenca de caixa/espacos (o backend grava em maiusculas).
+			const codeKey = (value) =>
+				String(value || "")
+					.trim()
+					.toUpperCase();
+			// onLoaded: depois que as sugestoes chegam, tenta de novo preencher a descricao da linha
+			// (o codigo digitado pode ter sido conferido antes de a busca responder).
+			const searchProducts = PP.debounce(async (term, onLoaded) => {
+				if (term.trim().length < 2) return;
+				try {
+					const { products: found } = await api.get(`/api/products?limit=15&q=${encodeURIComponent(term.trim())}`);
+					found.forEach((product) => products.set(codeKey(product.code), product));
+					productList.innerHTML = found.map((product) => `<option value="${esc(product.code)}">${esc(product.description || "")}</option>`).join("");
+					onLoaded?.();
+				} catch {
+					/* sugestoes sao opcionais */
+				}
+			}, 250);
+			const addItem = () => {
+				const row = document.createElement("tr");
+				row.innerHTML = `<td><input data-item="productCode" list="own-product-list" autocomplete="off" maxlength="80" aria-label="Código da peça" /></td><td><input data-item="productDescription" maxlength="180" aria-label="Descrição da peça" placeholder="Preenchida pelo código" /></td><td><select data-item="condition" aria-label="Condição da peça">${conditionOptions()}</select></td><td><input data-item="quantity" type="number" min="1" step="1" value="1" aria-label="Quantidade" /></td><td class="actions-cell"><button class="button button-secondary compact-button" type="button" data-remove aria-label="Remover produto">×</button></td>`;
+				const field = (name) => row.querySelector(`[data-item="${name}"]`);
+				// A descricao vem do cadastro; se o codigo mudar para um que nao esta nas sugestoes, a descricao
+				// preenchida antes sai (a digitada a mao fica).
+				const description = field("productDescription");
+				description.addEventListener("input", () => delete description.dataset.auto);
+				const codeInput = field("productCode");
+				const fillDescription = () => {
+					const product = products.get(codeKey(codeInput.value));
+					if (product) {
+						if (description.dataset.auto || !description.value.trim()) {
+							description.value = product.description || "";
+							description.dataset.auto = "1";
+						}
+					} else if (description.dataset.auto) {
+						description.value = "";
+						delete description.dataset.auto;
+					}
+				};
+				codeInput.addEventListener("input", () => {
+					fillDescription();
+					searchProducts(codeInput.value, fillDescription);
+				});
+				codeInput.addEventListener("change", fillDescription);
+				row.querySelectorAll("[data-item]").forEach((input) => input.addEventListener("input", () => PP.setFieldError(input, "")));
+				row.querySelector("[data-remove]").addEventListener("click", () => {
+					if (itemsBody.children.length === 1) {
+						row.querySelectorAll("[data-item]").forEach((input) => {
+							input.value = input.dataset.item === "quantity" ? "1" : "";
+							PP.setFieldError(input, "");
+						});
+					} else row.remove();
+				});
+				itemsBody.appendChild(row);
+				return row;
+			};
+			form.querySelector("#own-add-item").addEventListener("click", () => addItem().querySelector("input").focus());
+			addItem();
+
+			form.addEventListener("reset", () => {
+				setTimeout(() => {
+					PP.clearFieldErrors(form);
+					feedback.textContent = "";
+					if (manual) setManual(false);
+					idInput.value = "";
+					itemsBody.replaceChildren();
+					addItem();
+				}, 0);
+			});
+
+			form.addEventListener("submit", async (event) => {
+				event.preventDefault();
+				PP.clearFieldErrors(form);
+				feedback.textContent = "";
+				let invalid = false;
+				const fail = (input, message) => {
+					PP.setFieldError(input, message);
+					invalid = true;
+				};
+				if (!nameInput.value.trim()) fail(nameInput, "Informe o fornecedor.");
+				else if (!manual && !idInput.value) fail(nameInput, "Escolha o fornecedor na lista de sugestões ou use “Digitar manualmente”.");
+				if (manual && docInput.value && !PP.isValidDocument(docInput.value)) fail(docInput, "CPF ou CNPJ inválido.");
+				// Linhas totalmente vazias sao ignoradas; as demais precisam de codigo, condicao e quantidade.
+				const sent = [...itemsBody.children]
+					.map((row) => {
+						const field = (name) => row.querySelector(`[data-item="${name}"]`);
+						return {
+							row,
+							field,
+							item: {
+								productCode: field("productCode").value.trim(),
+								productDescription: field("productDescription").value.trim() || undefined,
+								condition: field("condition").value,
+								quantity: Number(field("quantity").value)
+							}
+						};
+					})
+					.filter(({ item }) => item.productCode || item.productDescription || item.condition);
+				if (!sent.length) fail(itemsBody.querySelector('[data-item="productCode"]'), "Inclua ao menos uma peça.");
+				sent.forEach(({ item, field }) => {
+					if (!item.productCode) fail(field("productCode"), "Informe o código.");
+					if (!item.condition) fail(field("condition"), "Escolha a condição.");
+					if (!Number.isInteger(item.quantity) || item.quantity < 1) fail(field("quantity"), "Quantidade inteira maior que zero.");
+				});
+				if (invalid) {
+					feedback.textContent = "Corrija os campos destacados.";
+					form.querySelector("[aria-invalid]")?.focus();
+					return;
+				}
+				const submit = form.querySelector('button[type="submit"]');
+				submit.disabled = true;
+				try {
+					const result = await api.post("/api/own-carcass/entries", {
+						supplierId: manual ? "" : Number(idInput.value),
+						supplierName: nameInput.value.trim(),
+						supplierDocument: manual && docInput.value ? PP.digits(docInput.value) : undefined,
+						document: fields.document.value.trim() || undefined,
+						notes: fields.notes.value.trim() || undefined,
+						items: sent.map(({ item }) => item)
+					});
+					PP.toast(`Entrada registrada: ${result.moves.length} produto(s) no banco de peças.`, "success");
+					form.reset();
+					await renderCurrent();
+				} catch (error) {
+					let applied = PP.applyServerErrors(form, error);
+					for (const issue of error.body?.errors || []) {
+						const match = /^items\.(\d+)\.(\w+)/.exec(issue.field || "");
+						const target = match && sent[Number(match[1])]?.field(match[2]);
+						if (target) {
+							PP.setFieldError(target, issue.message);
+							applied += 1;
+						}
+					}
+					feedback.textContent = applied ? "Corrija os campos destacados." : error.message;
+				} finally {
+					submit.disabled = false;
+				}
+			});
+		}
+
+		// ---- Banco de pecas (saldo por codigo e condicao)
+		async function renderStock() {
+			const host = document.querySelector("#own-view");
+			const params = new URLSearchParams();
+			if (state.stockQ) params.set("q", state.stockQ);
+			const { stock } = await api.get(`/api/own-carcass/stock?${params}`);
+			datasets.clear();
+			const tools = dataTools(
+				"Banco de peças (carcaças próprias)",
+				[
+					{ key: "productCode", header: "Peça" },
+					{ key: "productDescription", header: "Descrição" },
+					{ key: "conditionLabel", header: "Condição" },
+					{ key: "quantity", header: "Saldo" }
+				],
+				stock.map((row) => ({ ...row, productDescription: row.productDescription || "", conditionLabel: ownConditionLabel(row.condition) }))
+			);
+			const total = stock.reduce((sum, row) => sum + row.quantity, 0);
+			host.innerHTML = section(
+				"Banco de peças",
+				"Peças disponíveis",
+				`<form id="own-stock-filters" class="inline-form my-12"><label>Buscar<input name="q" type="search" value="${esc(state.stockQ)}" placeholder="Código ou descrição da peça" /></label><span class="muted">${esc(total)} peça(s) em estoque</span></form>${table(
+					["Peça", "Condição", "Saldo", ""],
+					stock.map(
+						(row) =>
+							`<tr><td><strong>${esc(row.productCode)}</strong><br><small class="muted">${esc(row.productDescription || "")}</small></td><td>${ownConditionBadge(row.condition)}</td><td><strong>${esc(row.quantity)}</strong></td><td>${canManage ? `<button class="button button-secondary compact-button" type="button" data-own-withdraw="${esc(row.productCode)}" data-condition="${esc(row.condition)}">Retirar</button>` : ""}</td></tr>`
+					),
+					state.stockQ ? "Nenhuma peça encontrada." : "Banco de peças vazio."
+				)}`,
+				tools
+			);
+			const filters = host.querySelector("#own-stock-filters");
+			filters.addEventListener("submit", (event) => {
+				event.preventDefault();
+				state.stockQ = filters.q.value.trim();
+				renderCurrent();
+			});
+			filters.q.addEventListener(
+				"input",
+				PP.debounce(() => {
+					state.stockQ = filters.q.value.trim();
+					state.refocus = "q";
+					renderCurrent();
+				}, 400)
+			);
+			refocusFilter(filters);
+			host.querySelectorAll("[data-own-withdraw]").forEach((button) =>
+				button.addEventListener("click", () => {
+					const row = stock.find((line) => line.productCode === button.dataset.ownWithdraw && line.condition === button.dataset.condition);
+					if (row) openWithdrawal(row);
+				})
+			);
+		}
+
+		// ---- Retirada (dialogo): quantidade, quem retirou e observacoes
+		async function openWithdrawal(row, preset = {}) {
+			const answer = await PP.dialog({
+				title: "Retirar do banco de peças",
+				body: `<p><strong>${esc(row.productCode)}</strong>${row.productDescription ? ` · ${esc(row.productDescription)}` : ""}<br><span class="muted">${esc(ownConditionLabel(row.condition))} · ${esc(row.quantity)} disponível(is)</span></p>
+					<label>Quantidade<input name="quantity" type="number" min="1" max="${esc(row.quantity)}" step="1" required value="${esc(preset.quantity || 1)}" /></label>
+					<label>Retirado por *<input name="withdrawnBy" required maxlength="120" placeholder="Nome de quem retirou" value="${esc(preset.withdrawnBy || "")}" /></label>
+					<label>Observações<input name="notes" maxlength="1000" placeholder="Opcional" value="${esc(preset.notes || "")}" /></label>`,
+				confirmLabel: "Retirar"
+			});
+			if (!answer) return;
+			if (!answer.withdrawnBy.trim()) {
+				PP.toast("Informe quem retirou.", "error");
+				return openWithdrawal(row, answer);
+			}
+			try {
+				await api.post("/api/own-carcass/withdrawals", {
+					productCode: row.productCode,
+					condition: row.condition,
+					quantity: Number(answer.quantity),
+					withdrawnBy: answer.withdrawnBy.trim(),
+					notes: answer.notes.trim() || undefined
+				});
+				PP.toast("Retirada registrada.", "success");
+				await renderCurrent();
+			} catch (error) {
+				PP.toast(error.message, "error");
+				if (error.status === 409) await renderCurrent();
+			}
+		}
+
+		// ---- Pecas retiradas e movimentacao (mesmo livro, filtros diferentes)
+		async function renderMoves(mode) {
+			const host = document.querySelector("#own-view");
+			const filtersState = mode === "withdrawn" ? state.withdrawn : state.moves;
+			const params = new URLSearchParams({ page: filtersState.page });
+			if (mode === "withdrawn") params.set("kind", "withdrawal");
+			Object.entries(filtersState).forEach(([key, value]) => {
+				if (key !== "page" && value) params.set(key, value);
+			});
+			const data = await api.get(`/api/own-carcass/moves?${params}`);
+			const totalPages = Math.max(1, Math.ceil(data.total / OWN_PAGE_SIZE));
+			datasets.clear();
+			const when = (move) => PP.formatDateTime(move.createdAt);
+			const status = (move) => (move.reversedAt ? `Estornado: ${move.reversalReason || ""}` : "Válido");
+			const reverseCell = (move) =>
+				move.reversedAt
+					? `<span class="table-status">Estornado</span><br><small class="muted">${esc(move.reversalReason || "")}</small>`
+					: canReverse
+						? `<button class="button button-secondary compact-button" type="button" data-own-reverse="${esc(move.id)}" data-kind="${esc(move.kind)}">Estornar</button>`
+						: "";
+			const pieceCell = (move) => `<td><strong>${esc(move.productCode)}</strong><br><small class="muted">${esc(move.productDescription || "")}</small></td>`;
+			let tools;
+			let body;
+			if (mode === "withdrawn") {
+				tools = dataTools(
+					"Peças retiradas (carcaças próprias)",
+					[
+						{ key: "when", header: "Data" },
+						{ key: "productCode", header: "Peça" },
+						{ key: "productDescription", header: "Descrição" },
+						{ key: "conditionLabel", header: "Condição" },
+						{ key: "quantity", header: "Qtd" },
+						{ key: "withdrawnBy", header: "Retirado por" },
+						{ key: "notes", header: "Observações" },
+						{ key: "createdByName", header: "Registrado por" },
+						{ key: "status", header: "Situação" }
+					],
+					data.moves.map((move) => ({
+						...move,
+						when: when(move),
+						productDescription: move.productDescription || "",
+						conditionLabel: ownConditionLabel(move.condition),
+						notes: move.notes || "",
+						createdByName: move.createdByName || "",
+						status: status(move)
+					}))
+				);
+				body = table(
+					["Data", "Peça", "Condição", "Qtd", "Retirado por", "Observações", "Registrado por", ""],
+					data.moves.map(
+						(move) =>
+							`<tr${move.reversedAt ? ' class="row-reversed"' : ""}><td>${esc(when(move))}</td>${pieceCell(move)}<td>${ownConditionBadge(move.condition)}</td><td>${esc(move.quantity)}</td><td><strong>${esc(move.withdrawnBy || "—")}</strong></td><td>${esc(move.notes || "—")}</td><td>${esc(move.createdByName || "—")}</td><td>${reverseCell(move)}</td></tr>`
+					),
+					"Nenhuma peça retirada no período."
+				);
+			} else {
+				tools = dataTools(
+					"Movimentação de carcaças próprias",
+					[
+						{ key: "when", header: "Data" },
+						{ key: "kindLabel", header: "Tipo" },
+						{ key: "productCode", header: "Peça" },
+						{ key: "productDescription", header: "Descrição" },
+						{ key: "conditionLabel", header: "Condição" },
+						{ key: "quantity", header: "Qtd" },
+						{ key: "supplierName", header: "Fornecedor" },
+						{ key: "supplierDocument", header: "CPF/CNPJ" },
+						{ key: "document", header: "Documento" },
+						{ key: "withdrawnBy", header: "Retirado por" },
+						{ key: "notes", header: "Observações" },
+						{ key: "createdByName", header: "Registrado por" },
+						{ key: "status", header: "Situação" }
+					],
+					data.moves.map((move) => ({
+						...move,
+						when: when(move),
+						kindLabel: OWN_KINDS[move.kind]?.[1] || move.kind,
+						productDescription: move.productDescription || "",
+						conditionLabel: ownConditionLabel(move.condition),
+						supplierName: move.supplierName || "",
+						supplierDocument: move.supplierDocument ? PP.maskDocument(move.supplierDocument) : "",
+						document: move.document || "",
+						withdrawnBy: move.withdrawnBy || "",
+						notes: move.notes || "",
+						createdByName: move.createdByName || "",
+						status: status(move)
+					}))
+				);
+				body = table(
+					["Data", "Tipo", "Peça", "Condição", "Qtd", "Fornecedor / retirado por", "Documento", "Registrado por", ""],
+					data.moves.map((move) => {
+						const [tone, label] = OWN_KINDS[move.kind] || ["", move.kind];
+						const who =
+							move.kind === "entry"
+								? `<strong>${esc(move.supplierName || "—")}</strong>${move.supplierDocument ? `<br><small class="muted">${esc(PP.maskDocument(move.supplierDocument))}</small>` : ""}`
+								: `<strong>${esc(move.withdrawnBy || "—")}</strong><br><small class="muted">Retirado por</small>`;
+						return `<tr${move.reversedAt ? ' class="row-reversed"' : ""}><td>${esc(when(move))}</td><td><span class="table-status ${tone}">${esc(label)}</span></td>${pieceCell(move)}<td>${ownConditionBadge(move.condition)}</td><td>${esc(move.quantity)}</td><td>${who}</td><td>${esc(move.document || "—")}${move.notes ? `<br><small class="muted">${esc(move.notes)}</small>` : ""}</td><td>${esc(move.createdByName || "—")}</td><td>${reverseCell(move)}</td></tr>`;
+					}),
+					"Nenhuma movimentação no período."
+				);
+			}
+			const today = todayIsoDate();
+			const filterFields =
+				mode === "withdrawn"
+					? `<label>Buscar<input name="q" type="search" value="${esc(filtersState.q)}" placeholder="Peça ou quem retirou" /></label>`
+					: `<label>Tipo<select name="kind"><option value="">Todos</option><option value="entry" ${filtersState.kind === "entry" ? "selected" : ""}>Entradas</option><option value="withdrawal" ${filtersState.kind === "withdrawal" ? "selected" : ""}>Retiradas</option></select></label><label>Produto<input name="productCode" type="search" value="${esc(filtersState.productCode)}" placeholder="Código exato" /></label><label>Fornecedor<input name="supplier" type="search" value="${esc(filtersState.supplier)}" placeholder="Nome ou CPF/CNPJ" /></label>`;
+			host.innerHTML = section(
+				mode === "withdrawn" ? "Retiradas" : "Relatório",
+				mode === "withdrawn" ? "Peças retiradas do banco" : "Movimentação de entradas e retiradas",
+				`<form id="own-move-filters" class="inline-form my-12"><label>De<input name="from" type="date" max="${today}" value="${esc(filtersState.from)}" /></label><label>Até<input name="to" type="date" max="${today}" value="${esc(filtersState.to)}" /></label>${filterFields}</form>${body}<div class="form-actions">${totalPages > 1 ? `<span class="muted">Página ${filtersState.page} de ${totalPages} · ${data.total} movimento(s)</span><button class="button button-secondary compact-button" type="button" data-own-page="${filtersState.page - 1}" ${filtersState.page <= 1 ? "disabled" : ""}>Mais recentes</button><button class="button button-secondary compact-button" type="button" data-own-page="${filtersState.page + 1}" ${filtersState.page >= totalPages ? "disabled" : ""}>Mais antigos</button>` : `<span class="muted">${data.total} movimento(s)</span>`}</div>`,
+				tools
+			);
+			const filters = host.querySelector("#own-move-filters");
+			const apply = () => {
+				Object.keys(filtersState).forEach((key) => {
+					if (key !== "page" && filters.elements[key]) filtersState[key] = filters.elements[key].value.trim();
+				});
+				filtersState.page = 1;
+				renderCurrent();
+			};
+			filters.addEventListener("submit", (event) => {
+				event.preventDefault();
+				apply();
+			});
+			filters.querySelectorAll('input[type="search"]').forEach((input) =>
+				input.addEventListener(
+					"input",
+					PP.debounce(() => {
+						state.refocus = input.name;
+						apply();
+					}, 400)
+				)
+			);
+			filters.querySelectorAll('input[type="date"], select').forEach((input) => input.addEventListener("change", apply));
+			refocusFilter(filters);
+			host.querySelectorAll("[data-own-page]").forEach((button) =>
+				button.addEventListener("click", () => {
+					filtersState.page = Number(button.dataset.ownPage);
+					renderCurrent();
+				})
+			);
+			host.querySelectorAll("[data-own-reverse]").forEach((button) =>
+				button.addEventListener("click", async () => {
+					const entry = button.dataset.kind === "entry";
+					const answer = await PP.dialog({
+						title: entry ? "Estornar entrada" : "Estornar retirada",
+						body: `<p>O movimento continua no histórico, mas deixa de contar no banco de peças.${entry ? " Se as peças já foram retiradas, o estorno é recusado." : " As peças voltam para o banco."}</p><label>Motivo<input name="reason" required minlength="3" maxlength="240" /></label>`,
+						confirmLabel: "Estornar",
+						danger: true
+					});
+					if (!answer) return;
+					try {
+						await api.post(`/api/own-carcass/moves/${button.dataset.ownReverse}/reverse`, { reason: answer.reason });
+						PP.toast("Movimento estornado.", "success");
+						await renderCurrent();
+					} catch (error) {
+						PP.toast(error.message, "error");
+					}
+				})
+			);
+		}
+
+		const renderCurrent = async () => {
+			const host = document.querySelector("#own-view");
+			try {
+				if (state.view === "stock") await renderStock();
+				else await renderMoves(state.view);
+			} catch (error) {
+				host.innerHTML = PP.errorState(error.message);
+				host.querySelector("[data-retry]")?.addEventListener("click", renderCurrent);
+			}
+		};
+		content()
+			.querySelectorAll("[data-own-view]")
+			.forEach((tab) =>
+				tab.addEventListener("click", () => {
+					state.view = tab.dataset.ownView;
+					content()
+						.querySelectorAll("[data-own-view]")
+						.forEach((other) => {
+							other.classList.toggle("active", other === tab);
+							other.setAttribute("aria-selected", String(other === tab));
+						});
+					document.querySelector("#own-view").innerHTML = PP.skeleton(4);
+					renderCurrent();
+				})
+			);
+		bindEntryForm();
+		await renderCurrent();
+	}
+
 	// ------------------------------------------------------------- Guia do app
 	async function guidePage() {
 		const sections = (window.PPGuide || []).filter((item) => !item.capability || PP.can(item.capability));
@@ -2607,6 +3172,7 @@ document.head.appendChild(sharedShellScript);
 		omie: omiePage,
 		guide: guidePage,
 		carcass: carcassPage,
+		"own-carcass": ownCarcassPage,
 		"reports-builder": reportsBuilder,
 		reports,
 		"reports-team": teamPerformance,

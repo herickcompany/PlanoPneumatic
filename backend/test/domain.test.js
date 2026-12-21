@@ -65,3 +65,10 @@ test("file type sniffing and spreadsheet formula neutralization", () => {
 	assert.equal(safeCell("=1+1"), "'=1+1");
 	assert.equal(safeCell("normal"), "normal");
 });
+
+test("status label per type: Em analise vira Em separação só no pedido de venda", () => {
+	const { statusLabel } = require("../domain/constants");
+	assert.equal(statusLabel("Em analise", "Pedido de venda"), "Em separação");
+	assert.equal(statusLabel("Em analise", "Garantia"), "Em análise");
+	assert.equal(statusLabel("Em analise", "Base de troca"), "Em análise");
+});

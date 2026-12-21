@@ -11,6 +11,7 @@ const mounts = [
 	["/api/reports", "../backend/routes/reports", "Relatorios"],
 	["/api/users", "../backend/routes/users", "Usuarios"],
 	["/api/omie", "../backend/routes/omie", "Omie"],
+	["/api/own-carcass", "../backend/routes/ownCarcass", "Carcacas proprias"],
 	["/api", "../backend/routes/registry", "Cadastros"],
 	["/api", "../backend/routes/system", "Sistema"]
 ];
@@ -80,8 +81,15 @@ function buildSpec() {
 	}
 	return {
 		openapi: "3.0.3",
-		info: { title: "Plano Pneumatic API", version: "1.0.0", description: "Gerado por scripts/generate-openapi.js. Todas as rotas (exceto as marcadas como publicas) exigem sessao: no navegador, o cookie HttpOnly criado pelo login + o cabecalho X-CSRF-Token (valor do cookie pp_csrf) em POST/PUT/PATCH/DELETE; Authorization: Bearer <token> continua aceito para tokens emitidos pelo servidor (uso interno)." },
-		components: { securitySchemes: { cookieAuth: { type: "apiKey", in: "cookie", name: "__Host-pp_session" }, bearerAuth: { type: "http", scheme: "bearer" } } },
+		info: {
+			title: "Plano Pneumatic API",
+			version: "1.0.0",
+			description:
+				"Gerado por scripts/generate-openapi.js. Todas as rotas (exceto as marcadas como publicas) exigem sessao: no navegador, o cookie HttpOnly criado pelo login + o cabecalho X-CSRF-Token (valor do cookie pp_csrf) em POST/PUT/PATCH/DELETE; Authorization: Bearer <token> continua aceito para tokens emitidos pelo servidor (uso interno)."
+		},
+		components: {
+			securitySchemes: { cookieAuth: { type: "apiKey", in: "cookie", name: "__Host-pp_session" }, bearerAuth: { type: "http", scheme: "bearer" } }
+		},
 		security: [{ cookieAuth: [] }, { bearerAuth: [] }],
 		paths
 	};
@@ -91,16 +99,21 @@ function toYaml(value, indent = 0) {
 	const pad = "  ".repeat(indent);
 	if (Array.isArray(value)) {
 		if (!value.length) return "[]";
-		return value.map((item) => (item && typeof item === "object" ? `${pad}- ${toYaml(item, indent + 1).trimStart()}` : `${pad}- ${JSON.stringify(item)}`)).join("\n");
+		return value
+			.map((item) => (item && typeof item === "object" ? `${pad}- ${toYaml(item, indent + 1).trimStart()}` : `${pad}- ${JSON.stringify(item)}`))
+			.join("\n");
 	}
 	if (value && typeof value === "object") {
 		const entries = Object.entries(value);
 		if (!entries.length) return "{}";
-		return entries.map(([key, entry]) => {
-			const name = /^[A-Za-z0-9_$-]+$/.test(key) || /^\//.test(key) ? JSON.stringify(key) : JSON.stringify(key);
-			if (entry && typeof entry === "object" && (Array.isArray(entry) ? entry.length : Object.keys(entry).length)) return `${pad}${name}:\n${toYaml(entry, indent + 1)}`;
-			return `${pad}${name}: ${entry && typeof entry === "object" ? (Array.isArray(entry) ? "[]" : "{}") : JSON.stringify(entry)}`;
-		}).join("\n");
+		return entries
+			.map(([key, entry]) => {
+				const name = /^[A-Za-z0-9_$-]+$/.test(key) || /^\//.test(key) ? JSON.stringify(key) : JSON.stringify(key);
+				if (entry && typeof entry === "object" && (Array.isArray(entry) ? entry.length : Object.keys(entry).length))
+					return `${pad}${name}:\n${toYaml(entry, indent + 1)}`;
+				return `${pad}${name}: ${entry && typeof entry === "object" ? (Array.isArray(entry) ? "[]" : "{}") : JSON.stringify(entry)}`;
+			})
+			.join("\n");
 	}
 	return `${pad}${JSON.stringify(value)}`;
 }

@@ -8,7 +8,7 @@
 		"/": "Dashboard",
 		"/triagem.html": "Triagem",
 		"/pedido-venda.html": "Pedido de venda",
-		"/base-troca.html": "Base de troca",
+		"/carcacas-proprias.html": "Carcaças próprias",
 		"/garantia.html": "Garantia",
 		"/historico.html": "Histórico",
 		"/relatorios.html": "Relatórios",
@@ -233,7 +233,7 @@
 				const links = items
 					.filter(([, , , , capability]) => allowed(capability))
 					.map(([href, iconName, label, key]) => {
-						const active = href === path || (path === "/caso.html" && key === "historico") || (path === "/base-troca.html" && key === "troca");
+						const active = href === path || (path === "/caso.html" && key === "historico") || (path === "/carcacas-proprias.html" && key === "troca");
 						return `<a class="nav-link${active ? " active" : ""}" href="${href}" data-nav-key="${key}"${active ? ' aria-current="page"' : ""}><span aria-hidden="true">${icon(iconName)}</span><span class="nav-label">${label}</span></a>`;
 					})
 					.join("");

@@ -8,7 +8,7 @@ Acesse com seu e-mail e senha. O menu lateral mostra só o que seu perfil pode u
 - **Pedido de venda / Base de troca / Garantia:** formulários completos. O CPF/CNPJ é validado e o valor é formatado. Digite 2+ letras no cliente ou no código do produto para preencher a partir do cadastro. O sistema guarda um **rascunho** no seu navegador; se a conexão cair ao salvar, o processo entra numa fila e é enviado quando a internet voltar.
 
 ### Pedido de venda
-- **Etapas:** Criado → Em análise → Em faturamento → Concluído → Encerrado (sem a etapa "Aprovado").
+- **Etapas:** Criado → Em separação → Em faturamento → Concluído → Encerrado (sem a etapa "Aprovado").
 - **Cliente:** ao escolher um cliente cadastrado, o **vendedor** e o **prazo** são preenchidos sozinhos (cadastro do cliente no Omie; se não houver, o último pedido do cliente no Omie ou no app; se não houver, o representante do cliente). Dá para alterar.
 - **Itens e valores:** todos os produtos ficam numa tabela só. Digite o **código** ou a **descrição** (2+ letras) e o outro campo se completa pelo cadastro. Cada item tem **observação** própria e a marcação **Base de troca** (vem marcada sozinha para peça remanufaturada).
 - **Histórico de venda:** ao escolher o produto (ou no botão "Histórico" da linha) aparecem as últimas 15 vendas da peça **para este cliente** e **no geral** (pedidos do Omie e do app). Clique no valor para usar no item.
@@ -40,13 +40,28 @@ Resumo, por cliente, por produto (reincidência) e por processo, com os mesmos f
 ## Cadastros (conforme o perfil)
 Clientes e produtos, importação de pedidos por CSV (modelo para baixar), usuários, auditoria, integrações (webhooks) e configurações (alertas, atualização automática, exigir documentação e SLA por tipo).
 
-## Controle de carcaças (aba Base de troca)
-A aba **Base de troca** tem duas partes: **Registrar troca** (o processo de troca que já existia) e **Controle de carcaças**.
+## Base de troca
+A aba **Base de troca** tem duas partes: **Controle de carcaças** e **Carcaças próprias**. (A antiga "Registrar troca" saiu; o endereço antigo abre Carcaças próprias. Processos de troca já abertos continuam no Histórico.)
+
+### Controle de carcaças
 - Quem recebe uma peça remanufaturada fica devendo a carcaça. A saída é registrada à mão ou vem sozinha das NF-e de saída do Omie com peças marcadas como "Remanufaturada" (em Clientes e produtos), a partir da data definida em "Prazo e Omie".
 - Itens de pedido de venda marcados como **Base de troca** também geram a dívida automaticamente (sem contar duas vezes a mesma peça quando a NF do Omie vem do mesmo pedido).
 - Saldo **por cliente**, **por produto** (quais clientes devem cada peça) e por representante (o representante vem do cadastro do cliente e pode ser trocado em um lançamento), com vencidas e próximo vencimento. O prazo padrão é configurável (30 dias por padrão).
 - **Registrar devolução:** informe o **nº do documento da devolução** (NF de entrada, romaneio). Devolução aproveitável abate o saldo; refugada fica registrada e não abate. Ajustes pedem motivo; estorno (gerente/administrador) mantém o histórico.
 - Gerentes e administradores recebem um aviso diário quando há carcaças vencidas.
+
+### Carcaças próprias
+Peças usadas que a empresa recebe de fornecedores e guarda num **banco de peças**. A entrada tem três passos:
+1. **Fornecedor:** busque pelo nome ou CPF/CNPJ (fornecedores do cadastro do Omie). Se não achar, **Digitar manualmente** libera nome e CPF/CNPJ. O campo **Documento** (NF, romaneio) é opcional.
+2. **Produtos:** código (com sugestões; a descrição vem do cadastro), condição — **Aproveitável** ou **Refugada** — e quantidade. **+ Produto** inclui outra linha.
+3. **Observações** e **Registrar entrada**.
+
+Abaixo do formulário:
+- **Banco de peças:** saldo por peça e condição. **Retirar** pede a quantidade, **Retirado por** (obrigatório) e observações; a retirada nunca passa do saldo.
+- **Peças retiradas:** o que saiu do banco, quem retirou e quem registrou.
+- **Movimentação:** relatório de entradas e retiradas, com filtros de período, produto, fornecedor e tipo.
+- Lançar entrada e retirar: operador, logística, supervisor, gerente e administrador. **Estornar** (gerente/administrador) mantém o histórico; a entrada cujas peças já foram retiradas não pode ser estornada.
+- Todas as tabelas têm Excel, CSV e PDF.
 
 ## Omie (ERP)
 - **Clientes, produtos, vendedores e condições de pagamento:** "Sincronizar agora" (Integrações) traz tudo; depois a rotina automática roda a cada 24 h. O vendedor e o número de parcelas da aba **Recomendações** do cliente no Omie viram o vendedor e o prazo padrão do pedido de venda.

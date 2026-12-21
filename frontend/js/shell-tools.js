@@ -163,7 +163,7 @@
 		"/": "dashboard",
 		"/triagem.html": "triagem",
 		"/pedido-venda.html": "pedido",
-		"/base-troca.html": "troca",
+		"/carcacas-proprias.html": "carcacas-proprias",
 		"/carcacas.html": "carcacas",
 		"/garantia.html": "garantia",
 		"/caso.html": "processo",

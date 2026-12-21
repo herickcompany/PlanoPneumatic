@@ -16,8 +16,9 @@ const STATUS_LABELS = Object.freeze({
 	Cancelado: "Cancelado"
 });
 const STATUSES = Object.freeze(Object.keys(STATUS_LABELS));
-// Rotulo por tipo: na garantia e na troca, "Aprovado" aparece como "Procedente" (o codigo gravado continua o mesmo).
+// Rotulo por tipo: no pedido, "Em analise" aparece como "Em separação"; na garantia e na troca, "Aprovado" aparece como "Procedente" (os codigos gravados continuam os mesmos).
 const STATUS_LABELS_BY_TYPE = Object.freeze({
+	"Pedido de venda": Object.freeze({ "Em analise": "Em separação" }),
 	Garantia: Object.freeze({ Aprovado: "Procedente" }),
 	"Base de troca": Object.freeze({ Aprovado: "Procedente" })
 });
