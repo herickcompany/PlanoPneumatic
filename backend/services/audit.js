@@ -50,7 +50,10 @@ const AUDIT_ACTIONS = Object.freeze({
 	OMIE_PRODUCT_SENT: "Peça cadastrada no Omie",
 	OMIE_PRODUCT_LINKED: "Peça já existia no Omie (cadastros ligados)",
 	OMIE_PRODUCT_FAILED: "Erro ao enviar peça ao Omie",
-	OMIE_PRODUCT_RETRY: "Reenvio de peça ao Omie"
+	OMIE_PRODUCT_RETRY: "Reenvio de peça ao Omie",
+	OWN_CARCASS_ENTRY: "Entrada de carcaças próprias",
+	OWN_CARCASS_WITHDRAWAL: "Retirada de carcaças próprias",
+	OWN_CARCASS_REVERSED: "Estorno de movimento de carcaças próprias"
 });
 
 /**
