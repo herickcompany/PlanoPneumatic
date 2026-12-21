@@ -26,12 +26,12 @@ const optionalText = (max) =>
 		.nullable()
 		.transform((value) => value || undefined);
 const productCode = z
-	.string({ error: "Informe o codigo da peca." })
+	.string({ error: "Informe o código da peça." })
 	.trim()
-	.min(1, "Informe o codigo da peca.")
+	.min(1, "Informe o código da peça.")
 	.max(80)
 	.transform((value) => value.toUpperCase());
-const condition = z.enum(CONDITIONS, { error: "Informe a condicao (aproveitavel ou refugada)." });
+const condition = z.enum(CONDITIONS, { error: "Informe a condição (aproveitável ou refugada)." });
 const quantity = z.coerce.number().int("Use quantidade inteira.").min(1, "A quantidade deve ser maior que zero.").max(100000);
 
 const entrySchema = z
@@ -43,14 +43,14 @@ const entrySchema = z
 		notes: optionalText(1000),
 		items: z
 			.array(z.object({ productCode, productDescription: optionalText(180), condition, quantity }))
-			.min(1, "Inclua ao menos uma peca.")
+			.min(1, "Inclua ao menos uma peça.")
 			.max(200)
 	})
 	.superRefine((data, context) => {
 		if (data.supplierId) return;
 		if (!data.supplierName) context.addIssue({ code: "custom", message: "Informe o fornecedor.", path: ["supplierName"] });
 		if (data.supplierDocument && !isValidDocument(data.supplierDocument))
-			context.addIssue({ code: "custom", message: "CPF/CNPJ invalido.", path: ["supplierDocument"] });
+			context.addIssue({ code: "custom", message: "CPF/CNPJ inválido.", path: ["supplierDocument"] });
 	});
 
 const withdrawalSchema = z.object({
@@ -85,14 +85,14 @@ async function lineBalance(client, code, cond) {
 }
 
 const insufficient = (available) =>
-	new AppError(409, `Saldo insuficiente: ha ${available} peca(s) disponivel(is) nessa condicao.`, "INSUFFICIENT_STOCK", { available });
+	new AppError(409, `Saldo insuficiente: há ${available} peça(s) disponível(is) nessa condição.`, "INSUFFICIENT_STOCK", { available });
 
 async function createEntry(user, body) {
 	const data = entrySchema.parse(body);
 	let supplier = { id: null, name: data.supplierName, document: data.supplierDocument ? onlyDigits(data.supplierDocument) : null };
 	if (data.supplierId) {
 		const { rows } = await database.query("SELECT id, name, document FROM customers WHERE id = $1", [data.supplierId]);
-		if (!rows[0]) throw new AppError(400, "Fornecedor nao encontrado.", "VALIDATION_ERROR");
+		if (!rows[0]) throw new AppError(400, "Fornecedor não encontrado.", "VALIDATION_ERROR");
 		supplier = { id: rows[0].id, name: rows[0].name, document: rows[0].document ? onlyDigits(rows[0].document) : null };
 	}
 	const codes = [...new Set(data.items.map((item) => item.productCode))];
@@ -168,15 +168,15 @@ async function reverseMove(user, id, reason) {
 	const text = String(reason || "").trim();
 	if (text.length < 3) throw new AppError(400, "Informe o motivo do estorno.", "VALIDATION_ERROR");
 	const moveId = Number(id);
-	if (!Number.isInteger(moveId) || moveId <= 0) throw new AppError(404, "Movimento nao encontrado ou ja estornado.", "NOT_FOUND");
+	if (!Number.isInteger(moveId) || moveId <= 0) throw new AppError(404, "Movimento não encontrado ou já estornado.", "NOT_FOUND");
 	await withTransaction(async (client) => {
 		const { rows: found } = await client.query("SELECT product_code, condition FROM own_carcass_moves WHERE id = $1", [moveId]);
-		if (!found[0]) throw new AppError(404, "Movimento nao encontrado ou ja estornado.", "NOT_FOUND");
+		if (!found[0]) throw new AppError(404, "Movimento não encontrado ou já estornado.", "NOT_FOUND");
 		const code = found[0].product_code.toUpperCase();
 		await lockLine(client, code, found[0].condition);
 		const { rows } = await client.query("SELECT kind, quantity, reversed_at FROM own_carcass_moves WHERE id = $1 FOR UPDATE", [moveId]);
 		const move = rows[0];
-		if (!move || move.reversed_at) throw new AppError(404, "Movimento nao encontrado ou ja estornado.", "NOT_FOUND");
+		if (!move || move.reversed_at) throw new AppError(404, "Movimento não encontrado ou já estornado.", "NOT_FOUND");
 		if (move.kind === "entry") {
 			const available = await lineBalance(client, code, found[0].condition);
 			if (available < move.quantity) throw insufficient(available);

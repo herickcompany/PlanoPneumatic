@@ -9,6 +9,10 @@
 	display: grid;
 	gap: 20px;
 }
+/* Itens do grid nao crescem com o conteudo largo (tabelas): quem rola e o .table-wrap, nao a pagina. */
+.admin-page-content > * {
+	min-width: 0;
+}
 .admin-page-content > .panel + .panel {
 	margin-top: 0;
 }

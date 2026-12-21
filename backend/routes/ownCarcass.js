@@ -14,7 +14,7 @@ router.use((request, response, next) =>
 );
 
 const id = z.coerce.number().int().positive();
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data invalida (use AAAA-MM-DD).");
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida (use AAAA-MM-DD).");
 
 router.get(
 	"/stock",

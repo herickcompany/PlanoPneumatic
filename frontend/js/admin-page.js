@@ -2701,12 +2701,20 @@ document.head.appendChild(sharedShellScript);
 			modeButton.addEventListener("click", () => setManual(!manual));
 
 			// Passo 2: produtos (codigo com sugestoes preenche a descricao).
-			const searchProducts = PP.debounce(async (term) => {
+			// Codigo comparado sem diferenca de caixa/espacos (o backend grava em maiusculas).
+			const codeKey = (value) =>
+				String(value || "")
+					.trim()
+					.toUpperCase();
+			// onLoaded: depois que as sugestoes chegam, tenta de novo preencher a descricao da linha
+			// (o codigo digitado pode ter sido conferido antes de a busca responder).
+			const searchProducts = PP.debounce(async (term, onLoaded) => {
 				if (term.trim().length < 2) return;
 				try {
 					const { products: found } = await api.get(`/api/products?limit=15&q=${encodeURIComponent(term.trim())}`);
-					found.forEach((product) => products.set(String(product.code).trim().toUpperCase(), product));
+					found.forEach((product) => products.set(codeKey(product.code), product));
 					productList.innerHTML = found.map((product) => `<option value="${esc(product.code)}">${esc(product.description || "")}</option>`).join("");
+					onLoaded?.();
 				} catch {
 					/* sugestoes sao opcionais */
 				}
@@ -2719,17 +2727,24 @@ document.head.appendChild(sharedShellScript);
 				// preenchida antes sai (a digitada a mao fica).
 				const description = field("productDescription");
 				description.addEventListener("input", () => delete description.dataset.auto);
-				field("productCode").addEventListener("input", (event) => {
-					const product = products.get(event.target.value.trim().toUpperCase());
+				const codeInput = field("productCode");
+				const fillDescription = () => {
+					const product = products.get(codeKey(codeInput.value));
 					if (product) {
-						description.value = product.description || "";
-						description.dataset.auto = "1";
+						if (description.dataset.auto || !description.value.trim()) {
+							description.value = product.description || "";
+							description.dataset.auto = "1";
+						}
 					} else if (description.dataset.auto) {
 						description.value = "";
 						delete description.dataset.auto;
 					}
-					searchProducts(event.target.value);
+				};
+				codeInput.addEventListener("input", () => {
+					fillDescription();
+					searchProducts(codeInput.value, fillDescription);
 				});
+				codeInput.addEventListener("change", fillDescription);
 				row.querySelectorAll("[data-item]").forEach((input) => input.addEventListener("input", () => PP.setFieldError(input, "")));
 				row.querySelector("[data-remove]").addEventListener("click", () => {
 					if (itemsBody.children.length === 1) {
