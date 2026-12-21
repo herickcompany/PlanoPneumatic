@@ -80,19 +80,6 @@ window.PPGuide = [
 		]
 	},
 	{
-		id: "troca",
-		title: "Base de troca",
-		icon: "exchange",
-		capability: "cases.create",
-		paths: ["/base-troca.html"],
-		summary: "Registra a troca de uma peça usada por uma nova, com o motivo e a condição do item recebido.",
-		steps: [
-			"Identificação: cliente, produto e quantidade.",
-			"Avaliação: motivo da troca e condição do item (obrigatórios).",
-			"Observações e salvar. O técnico avalia e decide a troca na tela do processo."
-		]
-	},
-	{
 		id: "carcacas",
 		title: "Controle de carcaças",
 		icon: "exchange",
@@ -111,6 +98,26 @@ window.PPGuide = [
 			"Ajuste serve para corrigir o saldo (positivo aumenta, negativo diminui) e sempre pede o motivo.",
 			"Gerentes e administradores recebem um aviso diário quando há carcaças vencidas. O prazo padrão fica em “Prazo e Omie”.",
 			"Todas as tabelas têm Excel, CSV e PDF, e “Abrir planilha” para comparar com um saldo exportado antes."
+		]
+	},
+	{
+		id: "carcacas-proprias",
+		title: "Carcaças próprias",
+		icon: "exchange",
+		paths: ["/carcacas-proprias.html"],
+		summary:
+			"Na aba Base de troca: peças usadas que a empresa recebe de fornecedores. Cada entrada vai para o banco de peças, de onde as peças são retiradas registrando quem retirou.",
+		steps: [
+			"Fornecedor: busque pelo nome ou CPF/CNPJ (cadastro do Omie). Não achou? “Digitar manualmente” libera nome e CPF/CNPJ. Documento (NF, romaneio) é opcional.",
+			"Produtos: código (com sugestões; a descrição vem sozinha), condição — Aproveitável ou Refugada — e quantidade. “+ Produto” inclui outra linha.",
+			"Observações e “Registrar entrada”: as peças entram no banco de peças.",
+			"Banco de peças: saldo por peça e condição. “Retirar” pede a quantidade, quem retirou e observações.",
+			"Peças retiradas: o que saiu do banco e quem retirou. Movimentação: todas as entradas e retiradas, com filtros de período, produto, fornecedor e tipo."
+		],
+		tips: [
+			"A retirada nunca passa do saldo da peça naquela condição.",
+			"Errou? Gerente ou administrador estorna em Peças retiradas ou Movimentação (o registro fica, mas deixa de contar). Entrada cujas peças já saíram não pode ser estornada.",
+			"Todas as tabelas têm Excel, CSV e PDF."
 		]
 	},
 	{

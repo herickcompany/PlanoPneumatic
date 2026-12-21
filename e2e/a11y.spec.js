@@ -8,6 +8,7 @@ const PAGES = [
 	["/triagem.html", null],
 	["/garantia.html", null],
 	["/carcacas.html", null],
+	["/carcacas-proprias.html", null],
 	["/historico.html", null],
 	["/relatorios.html", null],
 	["/relatorios-personalizados.html", null],
