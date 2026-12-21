@@ -99,6 +99,22 @@ test("customer sync marks suppliers from Omie tags", async () => {
 	assert.deepEqual(await read(), [false, false], "deixou de ser fornecedor");
 });
 
+test("first customer sync after migration 018 is a full load, then incremental again", async () => {
+	const manager = await h.createUser("manager");
+	// Sincronizacao bem-sucedida anterior a migration 018 (banco ja sincronizado antes de existir is_supplier).
+	await h.database.query(
+		`INSERT INTO omie_sync_runs (kind, trigger, status, started_at)
+			SELECT 'customers', 'manual', 'success', applied_at - INTERVAL '1 hour' FROM schema_migrations WHERE version = '018_own_carcass.sql'`
+	);
+	handlers.ListarClientes = () =>
+		jsonResponse({ pagina: 1, total_de_paginas: 1, clientes_cadastro: [client(1, "Fornecedor A", "11.222.333/0001-81", { tags: [{ tag: "fornecedor" }] })] });
+	await h.api("POST", "/api/omie/sync", { token: manager.token, body: { kind: "customers" } });
+	assert.equal(calls.at(-1).param[0].filtrar_por_data_de, undefined, "primeira carga depois da 018 e completa");
+	assert.equal((await h.database.query("SELECT is_supplier FROM customers WHERE omie_code = '1'")).rows[0].is_supplier, true);
+	await h.api("POST", "/api/omie/sync", { token: manager.token, body: { kind: "customers" } });
+	assert.match(calls.at(-1).param[0].filtrar_por_data_de, /^\d{2}\/\d{2}\/\d{4}$/, "depois volta a ser incremental");
+});
+
 test("product sync matches by code, creates new ones and skips incomplete records", async () => {
 	const manager = await h.createUser("manager");
 	await h.api("POST", "/api/products", { token: manager.token, body: { code: "CP-01", description: "Antigo", unit: "UN" } });

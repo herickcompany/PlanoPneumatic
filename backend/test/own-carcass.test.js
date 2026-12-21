@@ -194,6 +194,9 @@ test("HTTP: validacao de entrada, filtros e estorno (motivo)", async () => {
 	assert.ok(bad.body.errors.some((error) => JSON.stringify(error).includes("supplierDocument")));
 	for (const query of ["from=21/12/2026", "to=ontem", "page=0", "kind=other"])
 		assert.equal((await h.api("GET", `/api/own-carcass/moves?${query}`, { token: manager.token })).status, 400, query);
+	const impossible = await h.api("GET", "/api/own-carcass/moves?from=2026-02-31", { token: manager.token });
+	assert.equal(impossible.status, 400, "data impossivel e recusada (nao vira 500)");
+	assert.ok(JSON.stringify(impossible.body).includes("Data inválida"));
 	assert.equal((await h.api("GET", "/api/own-carcass/moves?from=2026-01-01&to=2026-12-31", { token: manager.token })).status, 200);
 	const created = await h.api("POST", "/api/own-carcass/entries", { token: manager.token, body: { supplierName: "Forn", items: [item] } });
 	const id = created.body.moves[0].id;

@@ -2641,8 +2641,13 @@ document.head.appendChild(sharedShellScript);
 			const products = new Map();
 			let manual = false;
 
-			// Passo 1: fornecedor do cadastro (sugestoes "nome — CPF/CNPJ") ou digitado a mao.
-			const supplierKey = (supplier) => (supplier.document ? `${supplier.name} — ${PP.formatDocument(supplier.document)}` : supplier.name);
+			// Passo 1: fornecedor do cadastro (sugestoes "nome — CPF/CNPJ (so digitos)") ou digitado a mao.
+			// O datalist nativo filtra as opcoes por trecho do valor: os digitos crus fazem a busca por CPF/CNPJ
+			// sem pontuacao continuar mostrando sugestoes. Sem documento, o id evita que homonimos se sobrescrevam.
+			const supplierKey = (supplier) => {
+				const digits = String(supplier.document || "").replace(/\D/g, "");
+				return digits ? `${supplier.name} — ${PP.formatDocument(digits)} (${digits})` : `${supplier.name} (cód. ${supplier.id})`;
+			};
 			const searchSuppliers = PP.debounce(async (term) => {
 				if (manual || term.trim().length < 2) return;
 				try {
@@ -2876,14 +2881,14 @@ document.head.appendChild(sharedShellScript);
 			filters.addEventListener("submit", (event) => {
 				event.preventDefault();
 				state.stockQ = filters.q.value.trim();
-				renderStock();
+				renderCurrent();
 			});
 			filters.q.addEventListener(
 				"input",
 				PP.debounce(() => {
 					state.stockQ = filters.q.value.trim();
 					state.refocus = "q";
-					renderStock();
+					renderCurrent();
 				}, 400)
 			);
 			refocusFilter(filters);
@@ -3044,7 +3049,7 @@ document.head.appendChild(sharedShellScript);
 					if (key !== "page" && filters.elements[key]) filtersState[key] = filters.elements[key].value.trim();
 				});
 				filtersState.page = 1;
-				renderMoves(mode);
+				renderCurrent();
 			};
 			filters.addEventListener("submit", (event) => {
 				event.preventDefault();
@@ -3064,7 +3069,7 @@ document.head.appendChild(sharedShellScript);
 			host.querySelectorAll("[data-own-page]").forEach((button) =>
 				button.addEventListener("click", () => {
 					filtersState.page = Number(button.dataset.ownPage);
-					renderMoves(mode);
+					renderCurrent();
 				})
 			);
 			host.querySelectorAll("[data-own-reverse]").forEach((button) =>
@@ -3080,7 +3085,7 @@ document.head.appendChild(sharedShellScript);
 					try {
 						await api.post(`/api/own-carcass/moves/${button.dataset.ownReverse}/reverse`, { reason: answer.reason });
 						PP.toast("Movimento estornado.", "success");
-						await renderMoves(mode);
+						await renderCurrent();
 					} catch (error) {
 						PP.toast(error.message, "error");
 					}

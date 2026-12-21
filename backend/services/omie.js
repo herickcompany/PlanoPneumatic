@@ -216,6 +216,19 @@ async function lastSuccess(kind) {
 	return rows[0]?.started_at || null;
 }
 
+// Base da carga incremental. Com fullAfterMigration, execucoes iniciadas antes dessa migration nao contam:
+// a primeira sincronizacao depois dela e completa (ex.: 018 criou customers.is_supplier, que precisa ser preenchido).
+async function incrementalSince(kind, spec) {
+	if (!spec.fullAfterMigration) return lastSuccess(kind);
+	const { rows } = await database.query(
+		`SELECT started_at FROM omie_sync_runs WHERE kind = $1 AND status = 'success'
+			AND started_at >= COALESCE((SELECT applied_at FROM schema_migrations WHERE version = $2), '-infinity')
+			ORDER BY started_at DESC LIMIT 1`,
+		[kind, spec.fullAfterMigration]
+	);
+	return rows[0]?.started_at || null;
+}
+
 // intervalMinutes: de quanto em quanto tempo a rotina agendada roda (o webhook cobre o tempo real entre elas).
 // incremental: filtro extra quando ha sincronizacao anterior (o Omie filtra por data de inclusao OU alteracao).
 const SYNCS = {
@@ -224,6 +237,7 @@ const SYNCS = {
 		method: "ListarClientes",
 		key: "clientes_cadastro",
 		extra: { apenas_importado_api: "N" },
+		fullAfterMigration: "018_own_carcass.sql",
 		intervalMinutes: () => Number(process.env.OMIE_SYNC_INTERVAL_HOURS || 24) * 60,
 		handle: async (record) => {
 			const item = mapCustomer(record);
@@ -291,7 +305,7 @@ async function runSync(kind, { trigger = "manual", userId = null } = {}) {
 		[kind]
 	);
 	if (running[0]) throw new AppError(409, "Ja existe uma sincronizacao em andamento.", "SYNC_RUNNING");
-	const since = spec.full ? null : await lastSuccess(kind);
+	const since = spec.full ? null : await incrementalSince(kind, spec);
 	const filter = {
 		...spec.extra,
 		...(since ? { filtrar_por_data_de: omieDate(new Date(new Date(since).getTime() - 86400000)), ...(spec.incremental || {}) } : {})
