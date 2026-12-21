@@ -108,8 +108,15 @@ test("fornecedor do cadastro preenche nome e CPF/CNPJ; documento invalido digita
 
 	await assert.rejects(
 		own.createEntry(user, { supplierName: "Manual", supplierDocument: "123", items: [{ productCode: "CP-20", condition: "aproveitavel", quantity: 1 }] }),
-		(error) => isBadRequest(error) && (!(error instanceof ZodError) || error.issues.some((issue) => issue.path[0] === "supplierDocument"))
+		(error) => error instanceof ZodError && error.issues.some((issue) => issue.path[0] === "supplierDocument")
 	);
+	// supplierId "" (formulario sem fornecedor do cadastro) vale como ausente.
+	const blank = await own.createEntry(user, {
+		supplierId: "",
+		supplierName: "Manual",
+		items: [{ productCode: "CP-20", condition: "aproveitavel", quantity: 1 }]
+	});
+	assert.equal(blank.moves[0].supplierId, null);
 	const manual = await own.createEntry(user, {
 		supplierName: "Manual",
 		supplierDocument: "529.982.247-25",
@@ -133,4 +140,95 @@ test("listMoves filtra por tipo, mais recentes primeiro, com quem lancou", async
 	assert.ok(moves.every((move) => move.kind === "withdrawal" && move.createdByName === "Gerente Lima"));
 	assert.equal((await own.listMoves({})).total, 3);
 	assert.equal((await own.listMoves({ q: "Segundo" })).total, 1);
+});
+
+test("stock com q filtra por codigo ou descricao em qualquer movimento", async () => {
+	const user = await h.createUser("manager");
+	await seedEntry(user, [{ productCode: "CP-10", productDescription: "Compressor azul", condition: "aproveitavel", quantity: 2 }]);
+	await seedEntry(user, [{ productCode: "XY-1", condition: "aproveitavel", quantity: 1 }]);
+	assert.deepEqual(
+		(await own.stock({ q: "azul" })).map((row) => row.productCode),
+		["CP-10"]
+	);
+	assert.deepEqual(
+		(await own.stock({ q: "xy-" })).map((row) => row.productCode),
+		["XY-1"]
+	);
+});
+
+// --- HTTP ---
+const item = { productCode: "CP-10", condition: "aproveitavel", quantity: 5 };
+
+test("HTTP: operador lanca entrada e retira (201); leitura de saldo e movimentos", async () => {
+	const operator = await h.createUser("operator");
+	const created = await h.api("POST", "/api/own-carcass/entries", { token: operator.token, body: { supplierName: "Forn", items: [item] } });
+	assert.equal(created.status, 201);
+	assert.ok(created.body.batchId);
+	assert.equal(created.body.moves.length, 1);
+	const withdrawn = await h.api("POST", "/api/own-carcass/withdrawals", {
+		token: operator.token,
+		body: { productCode: "cp-10", condition: "aproveitavel", quantity: 2, withdrawnBy: "Joao" }
+	});
+	assert.equal(withdrawn.status, 201);
+	assert.equal(withdrawn.body.move.kind, "withdrawal");
+	const tooMany = await h.api("POST", "/api/own-carcass/withdrawals", {
+		token: operator.token,
+		body: { productCode: "CP-10", condition: "aproveitavel", quantity: 9, withdrawnBy: "Joao" }
+	});
+	assert.equal(tooMany.status, 409);
+	const stock = await h.api("GET", "/api/own-carcass/stock?q=cp", { token: operator.token });
+	assert.equal(stock.status, 200);
+	assert.equal(stock.body.stock[0].quantity, 3);
+	const moves = await h.api("GET", "/api/own-carcass/moves?kind=withdrawal&page=1", { token: operator.token });
+	assert.equal(moves.status, 200);
+	assert.equal(moves.body.total, 1);
+});
+
+test("HTTP: validacao de entrada, filtros e estorno (motivo)", async () => {
+	const manager = await h.createUser("manager");
+	const bad = await h.api("POST", "/api/own-carcass/entries", {
+		token: manager.token,
+		body: { supplierName: "Forn", supplierDocument: "123", items: [item] }
+	});
+	assert.equal(bad.status, 400);
+	assert.ok(bad.body.errors.some((error) => JSON.stringify(error).includes("supplierDocument")));
+	for (const query of ["from=21/12/2026", "to=ontem", "page=0", "kind=other"])
+		assert.equal((await h.api("GET", `/api/own-carcass/moves?${query}`, { token: manager.token })).status, 400, query);
+	assert.equal((await h.api("GET", "/api/own-carcass/moves?from=2026-01-01&to=2026-12-31", { token: manager.token })).status, 200);
+	const created = await h.api("POST", "/api/own-carcass/entries", { token: manager.token, body: { supplierName: "Forn", items: [item] } });
+	const id = created.body.moves[0].id;
+	assert.equal((await h.api("POST", `/api/own-carcass/moves/${id}/reverse`, { token: manager.token, body: { reason: "x" } })).status, 400);
+});
+
+test("HTTP: perfil sem carcass.manage -> 403; estorno so gerente (operador 403, gerente 200)", async () => {
+	const auditor = await h.createUser("auditor");
+	const operator = await h.createUser("operator");
+	const manager = await h.createUser("manager");
+	assert.equal((await h.api("GET", "/api/own-carcass/stock", { token: auditor.token })).status, 200);
+	assert.equal((await h.api("POST", "/api/own-carcass/entries", { token: auditor.token, body: { supplierName: "F", items: [item] } })).status, 403);
+	assert.equal((await h.api("POST", "/api/own-carcass/withdrawals", { token: auditor.token, body: { ...item, withdrawnBy: "A" } })).status, 403);
+	const created = await h.api("POST", "/api/own-carcass/entries", { token: operator.token, body: { supplierName: "F", items: [item] } });
+	const id = created.body.moves[0].id;
+	assert.equal((await h.api("POST", `/api/own-carcass/moves/${id}/reverse`, { token: operator.token, body: { reason: "Lancado errado" } })).status, 403);
+	const reversed = await h.api("POST", `/api/own-carcass/moves/${id}/reverse`, { token: manager.token, body: { reason: "Lancado errado" } });
+	assert.equal(reversed.status, 200);
+	assert.ok(reversed.body.move.reversedAt);
+});
+
+test("HTTP: GET /api/customers?supplier=true so traz fornecedores", async () => {
+	const operator = await h.createUser("operator");
+	await h.database.query(
+		"INSERT INTO customers (name, document, is_supplier) VALUES ('Fornecedor Gama', '11222333000181', TRUE), ('Cliente Comum', '52998224725', FALSE)"
+	);
+	const only = await h.api("GET", "/api/customers?supplier=true", { token: operator.token });
+	assert.deepEqual(
+		only.body.customers.map((customer) => customer.name),
+		["Fornecedor Gama"]
+	);
+	const rest = await h.api("GET", "/api/customers?supplier=false", { token: operator.token });
+	assert.deepEqual(
+		rest.body.customers.map((customer) => customer.name),
+		["Cliente Comum"]
+	);
+	assert.equal((await h.api("GET", "/api/customers", { token: operator.token })).body.customers.length, 2);
 });

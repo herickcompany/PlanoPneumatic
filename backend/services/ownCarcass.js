@@ -36,7 +36,7 @@ const quantity = z.coerce.number().int("Use quantidade inteira.").min(1, "A quan
 
 const entrySchema = z
 	.object({
-		supplierId: z.coerce.number().int().positive().nullish(),
+		supplierId: z.preprocess((value) => (value === "" ? null : value), z.coerce.number().int().positive().nullish()),
 		supplierName: optionalText(180),
 		supplierDocument: optionalText(20),
 		document: optionalText(120),
@@ -203,7 +203,7 @@ async function stock({ q } = {}) {
 	let having = "";
 	if (q && String(q).trim()) {
 		values.push(likeTerm(q));
-		having = "AND (upper(product_code) ILIKE $1 OR MAX(product_description) ILIKE $1)";
+		having = "AND (upper(product_code) ILIKE $1 OR bool_or(product_description ILIKE $1))";
 	}
 	const { rows } = await database.query(
 		`SELECT upper(product_code) AS "productCode",
