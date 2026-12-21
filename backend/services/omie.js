@@ -117,13 +117,22 @@ function mapCustomer(record) {
 		active: record.inativo !== "S",
 		// Aba "Recomendacoes" do cadastro do cliente no Omie: vendedor e numero de parcelas (prazo) padrao.
 		sellerCode: Number(record.recomendacoes?.codigo_vendedor) || null,
-		paymentCode: clean(record.recomendacoes?.numero_parcelas, 20)
+		paymentCode: clean(record.recomendacoes?.numero_parcelas, 20),
+		// Tag "Fornecedor" no cadastro do Omie (tags: [{ tag }]); sem a tag nao e fornecedor.
+		supplier:
+			Array.isArray(record.tags) &&
+			record.tags.some(
+				(entry) =>
+					String(entry?.tag ?? "")
+						.trim()
+						.toLowerCase() === "fornecedor"
+			)
 	};
 }
 
 async function upsertCustomer(item) {
-	const values = [item.name, item.email, item.phone, item.active, item.sellerCode ?? null, item.paymentCode ?? null];
-	const commercial = "omie_seller_code = $6, omie_payment_code = $7";
+	const values = [item.name, item.email, item.phone, item.active, item.sellerCode ?? null, item.paymentCode ?? null, Boolean(item.supplier)];
+	const commercial = "omie_seller_code = $6, omie_payment_code = $7, is_supplier = $8";
 	let result = await database.query(
 		`UPDATE customers SET name = $2, email = COALESCE($3, email), phone = COALESCE($4, phone), active = $5, ${commercial}, omie_synced_at = NOW(), updated_at = NOW() WHERE omie_code = $1 RETURNING id`,
 		[item.omieCode, ...values]
@@ -131,14 +140,14 @@ async function upsertCustomer(item) {
 	if (result.rowCount) return "updated";
 	if (item.document) {
 		result = await database.query(
-			`UPDATE customers SET omie_code = $1, name = $2, email = COALESCE($3, email), phone = COALESCE($4, phone), active = $5, ${commercial}, omie_synced_at = NOW(), updated_at = NOW() WHERE document = $8 AND omie_code IS NULL RETURNING id`,
+			`UPDATE customers SET omie_code = $1, name = $2, email = COALESCE($3, email), phone = COALESCE($4, phone), active = $5, ${commercial}, omie_synced_at = NOW(), updated_at = NOW() WHERE document = $9 AND omie_code IS NULL RETURNING id`,
 			[item.omieCode, ...values, item.document]
 		);
 		if (result.rowCount) return "updated";
 	}
 	await database.query(
-		"INSERT INTO customers (omie_code, name, document, email, phone, active, omie_seller_code, omie_payment_code, omie_synced_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())",
-		[item.omieCode, item.name, item.document, item.email, item.phone, item.active, item.sellerCode ?? null, item.paymentCode ?? null]
+		"INSERT INTO customers (omie_code, name, document, email, phone, active, omie_seller_code, omie_payment_code, is_supplier, omie_synced_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())",
+		[item.omieCode, item.name, item.document, item.email, item.phone, item.active, item.sellerCode ?? null, item.paymentCode ?? null, Boolean(item.supplier)]
 	);
 	return "created";
 }

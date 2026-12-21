@@ -79,6 +79,26 @@ test("customer sync paginates, links by document, ignores invalid documents and 
 	assert.equal((await h.api("GET", "/api/omie/sync", { token: manager.token })).body.runs.length, 2);
 });
 
+test("customer sync marks suppliers from Omie tags", async () => {
+	const manager = await h.createUser("manager");
+	let tagged = true;
+	handlers.ListarClientes = () =>
+		jsonResponse({
+			pagina: 1,
+			total_de_paginas: 1,
+			clientes_cadastro: [
+				client(1, "Fornecedor A", "11.222.333/0001-81", tagged ? { tags: [{ tag: "fornecedor" }] } : {}),
+				client(2, "Cliente B", "529.982.247-25")
+			]
+		});
+	await h.api("POST", "/api/omie/sync", { token: manager.token, body: { kind: "customers" } });
+	const read = async () => (await h.database.query("SELECT omie_code, is_supplier FROM customers ORDER BY omie_code")).rows.map((row) => row.is_supplier);
+	assert.deepEqual(await read(), [true, false]);
+	tagged = false;
+	await h.api("POST", "/api/omie/sync", { token: manager.token, body: { kind: "customers" } });
+	assert.deepEqual(await read(), [false, false], "deixou de ser fornecedor");
+});
+
 test("product sync matches by code, creates new ones and skips incomplete records", async () => {
 	const manager = await h.createUser("manager");
 	await h.api("POST", "/api/products", { token: manager.token, body: { code: "CP-01", description: "Antigo", unit: "UN" } });
